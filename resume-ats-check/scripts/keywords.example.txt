@@ -1,0 +1,14 @@
+# One keyword per line. Each must appear as a whole word in every parser's text.
+# Copy this file to keywords.txt (git-ignored) and list the skills from your own resume.
+# verify.py uses keywords.txt when it exists, otherwise this file.
+TypeScript
+JavaScript
+React
+Node.js
+Python
+PostgreSQL
+AWS
+Docker
+GraphQL
+C#
+.NET

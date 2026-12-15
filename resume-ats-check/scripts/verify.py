@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""ATS check: does each PDF's text layer say exactly what the source text says?
+
+Every PDF is read by several text extractors, the kinds of libraries resume
+parsers are built on, and each one's word stream is compared with the source's
+text. Each dated source line (a job's title, place and dates) must also stay on one line. Also checked: zero-width and junk characters, embedded fonts
+with Unicode maps, page count, keywords, tagging, and the layout
+checker (one-word last lines, split lists).
+
+Usage:
+  verify.py --ref doc.txt --label Fullstack --json out/report-fullstack.json \
+            [--pages 2] [--keywords keywords.txt] \
+            designed:resume.pdf "plain:/path/to/plain.pdf"
+Each PDF is `kind:path`. `plain:` marks a baseline (e.g. the Google Docs export):
+reported, but it doesn't affect the exit code. Any other kind is a candidate
+(`designed` is the usual one). Exit 1 if any candidate fails.
+"""
+import argparse, datetime, difflib, json, logging, re, subprocess, sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CHECKER = HERE / "check_layout.py"
+JUNK = re.compile(r"[​-‍﻿⁠-�]|\(cid:\d+\)")
+KEYWORDS = []  # loaded from --keywords (default: keywords.txt next to this script, else keywords.example.txt)
+PAGES = None    # set by --pages; None accepts any page count
+
+
+def sh(*cmd):
+    return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+
+
+def ex_poppler_raw(pdf):
+    return sh("pdftotext", "-raw", pdf, "-")
+
+
+def ex_poppler(pdf):
+    return sh("pdftotext", pdf, "-")
+
+
+def ex_pdfminer(pdf):
+    logging.getLogger("pdfminer").setLevel(logging.ERROR)  # Chrome color-pattern noise
+    from pdfminer.high_level import extract_text
+    return extract_text(pdf)
+
+
+def ex_pypdf(pdf):
+    from pypdf import PdfReader
+    return "\n".join(p.extract_text() or "" for p in PdfReader(pdf).pages)
+
+
+def ex_pdfjs(pdf):
+    return sh("node", str(HERE / "pdfjs_text.mjs"), pdf)
+
+
+EXTRACTORS = [
+    ("Poppler · file order", "pdftotext -raw: the order text is stored in the file", ex_poppler_raw),
+    ("Poppler · reading order", "pdftotext default: column-aware reading order", ex_poppler),
+    ("pdfminer.six", "Python extractor behind many open-source resume parsers", ex_pdfminer),
+    ("pypdf", "Pure-Python PDF library, common in ATS import scripts", ex_pypdf),
+    ("pdf.js", "Mozilla's reader, used by browser-based upload previews and parsers", ex_pdfjs),
+]
+
+
+def tokens(text):
+    out = []
+    for t in text.split():
+        t = t.strip(".,;:·|●*•()–—\"'")
+        if t and re.search(r"\w", t):
+            out.append(t)
+    return out
+
+
+DATE = re.compile(r"\b(19|20)\d{2}\b")
+
+
+def dated_lines(ref_text):
+    """Non-bullet source lines that carry a date (job lines like "Title · Place · Dates")."""
+    return [l.strip() for l in ref_text.splitlines()
+            if l.strip() and not l.lstrip().startswith("* ") and DATE.search(l)]
+
+
+def lines_intact(text, ref_lines):
+    """How many dated source lines a parser keeps on one line. Parsers tie dates to a job
+    by line; a date that drifts to its own line can be credited to the wrong job."""
+    got = [tokens(l) for l in text.splitlines()]
+    ok, broken = 0, []
+    for line in ref_lines:
+        want = tokens(line)
+        n = len(want)
+        if any(want == g[i:i + n] for g in got for i in range(len(g) - n + 1)):
+            ok += 1
+        else:
+            broken.append(line[:70])
+    return ok, broken
+
+
+def compare(ref, got):
+    if got == ref:
+        return "exact", []
+    if [t.lower() for t in got] == [t.lower() for t in ref]:
+        return "case", []
+    diffs = []
+    sm = difflib.SequenceMatcher(a=ref, b=got, autojunk=False)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag != "equal":
+            diffs.append({"op": tag, "doc": " ".join(ref[i1:i2])[:90], "pdf": " ".join(got[j1:j2])[:90]})
+    return "differs", diffs
+
+
+def check_pdf(pdf, ref_tokens, ref_text):
+    r = {"file": str(pdf), "extractors": []}
+    dated = dated_lines(ref_text)
+    for name, desc, fn in EXTRACTORS:
+        try:
+            text = fn(pdf)
+        except Exception as e:  # an extractor crashing is itself a finding
+            r["extractors"].append({"name": name, "desc": desc, "status": "error", "error": str(e)[:200],
+                                    "junk": [], "keywords_missing": []})
+            continue
+        status, diffs = compare(ref_tokens, tokens(text))
+        junk = sorted({f"U+{ord(c):04X}" if len(c) == 1 else c for c in JUNK.findall(text)})
+        flat = " ".join(text.split())  # a keyword may wrap across lines
+        missing = [k for k in KEYWORDS if not re.search(r"(?<![\w.])" + re.escape(k) + r"(?!\w)", flat)]
+        intact, broken = lines_intact(text, dated)
+        r["extractors"].append({"name": name, "desc": desc, "status": status, "diffs": diffs[:12],
+                                "lines_total": len(dated), "lines_intact": intact, "lines_broken": broken,
+                                "diff_count": len(diffs), "junk": junk, "keywords_missing": missing,
+                                "words": len(tokens(text))})
+    fonts = sh("pdffonts", pdf).splitlines()[2:]
+    r["fonts"] = [{"name": re.sub(r"^[A-Z]{6}\+", "", f.split()[0]),
+                   "ok": f.split()[-5:-2] == ["yes", "yes", "yes"]} for f in fonts]
+    info = sh("pdfinfo", pdf)
+    r["pages"] = int(re.search(r"Pages:\s+(\d+)", info).group(1))
+    import pikepdf
+    with pikepdf.open(pdf) as doc:  # clickable links: URI annotations on any page
+        r["links"] = sorted({str(an.A.URI) for pg in doc.pages for an in pg.get("/Annots", [])
+                             if an.get("/Subtype") == "/Link" and "/A" in an and "/URI" in an.A})
+    tagged = re.search(r"Tagged:\s+(\w+)", info)
+    r["tagged"] = bool(tagged) and tagged.group(1) == "yes"
+    title = re.search(r"Title:\s+(.*)", info)
+    r["title"] = title.group(1).strip() if title else ""
+    lay = subprocess.run([sys.executable, str(CHECKER), "--pages", str(PAGES or r["pages"]), pdf], capture_output=True, text=True)
+    r["layout"] = [l.strip() for l in lay.stdout.splitlines()[1:] if l.strip()]
+    r["layout"] += [i for i in split_lists(pdf, r["pages"], ref_text) if not any("LIST SPLIT" in l for l in r["layout"])]
+    return r
+
+
+def page_texts(pdf, pages):
+    return [" ".join(tokens(sh("pdftotext", "-raw", "-f", str(n), "-l", str(n), pdf, "-"))).lower()
+            for n in range(1, pages + 1)]
+
+
+def split_lists(pdf, pages, ref_text):
+    """Bullet lists that run across a page break, found from the Doc's text, so it works
+    whether the PDF draws bullets as glyphs or graphics. Each bullet is located by the
+    page that holds its first eight words."""
+    groups, cur = [], []
+    for line in ref_text.splitlines():
+        if line.lstrip().startswith("* "):
+            cur.append(line.lstrip()[2:])
+        elif line.strip():
+            if cur:
+                groups.append(cur)
+            cur = []
+    if cur:
+        groups.append(cur)
+    texts, issues = page_texts(pdf, pages), []
+    for g in groups:
+        where = []
+        for b in g:
+            key = " ".join(tokens(b)[:8]).lower()
+            where.append(next((i + 1 for i, t in enumerate(texts) if key in t), None))
+        found = [w for w in where if w]
+        if len(set(found)) > 1:
+            moved = sum(1 for w in found if w != found[0])
+            issues.append(f'LIST SPLIT p{found[0]}→p{found[-1]}: {moved} of {len(g)} bullet(s) carried over '
+                          f'(list starting "{g[0][:50]}…")')
+    return issues
+
+
+def passed(r):
+    ex_ok = all(e["status"] in ("exact", "case") and not e["junk"] and not e["keywords_missing"]
+                and not e.get("lines_broken")
+                for e in r["extractors"])
+    return ex_ok and PAGES in (None, r["pages"]) and all(f["ok"] for f in r["fonts"]) and not r["layout"]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--ref", required=True)
+    ap.add_argument("--json")
+    ap.add_argument("--label", default="")
+    ap.add_argument("--pages", type=int, help="required page count (default: any)")
+    ap.add_argument("--keywords", default=str(HERE / "keywords.txt") if (HERE / "keywords.txt").exists()
+                    else str(HERE / "keywords.example.txt"))
+    ap.add_argument("pdfs", nargs="+", help="kind:path, kind = designed | plain")
+    a = ap.parse_args()
+    global PAGES
+    PAGES = a.pages
+    KEYWORDS[:] = [l.strip() for l in Path(a.keywords).read_text().splitlines()
+                   if l.strip() and not l.startswith("#")]
+    ref_text = Path(a.ref).read_text(encoding="utf-8-sig")
+    ref_tokens = tokens(ref_text)
+    report = {"pages_required": PAGES, "keywords_total": len(KEYWORDS), "generated": datetime.datetime.now().isoformat(timespec="minutes"),
+              "label": a.label, "ref": a.ref, "ref_words": len(ref_tokens), "pdfs": []}
+    failed = 0
+    for spec in a.pdfs:
+        kind, path = spec.split(":", 1)
+        r = check_pdf(path, ref_tokens, ref_text)
+        r["kind"], r["passed"], r["pages_required"] = kind, passed(r), PAGES
+        report["pdfs"].append(r)
+        failed += kind != "plain" and not r["passed"]
+        print(f"== {path} ({kind}): {'PASS' if r['passed'] else 'FAIL'}")
+        for e in r["extractors"]:
+            extra = "" if e["status"] in ("exact", "case") else f"  {e.get('diff_count', '')} diffs"
+            extra += f"  junk {e['junk']}" if e.get("junk") else ""
+            extra += f"  missing {e['keywords_missing']}" if e.get("keywords_missing") else ""
+            extra += f"  dated lines {e['lines_intact']}/{e['lines_total']}" if e.get("lines_broken") else ""
+            print(f"   {e['name']:<26} {e['status']}{extra}")
+        print(f"   pages {r['pages']}, fonts ok {all(f['ok'] for f in r['fonts'])}, "
+              f"tagged {r['tagged']}, layout {r['layout'] or 'clean'}")
+    if a.json:
+        Path(a.json).write_text(json.dumps(report, indent=1))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

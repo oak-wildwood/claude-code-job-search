@@ -26,6 +26,27 @@ It queries public job APIs (RemoteOK, Remotive, Greenhouse, Ashby, Lever, and �
 - **Outputs Markdown** (source of truth) with a submission-ready PDF rendered on demand via headless Chrome
 - Never fabricates experience — addresses gaps honestly
 
+### `/resume-ats-check` — Does your resume PDF survive the parsers?
+
+- **Reads your PDF with five text extractors** that resume parsers are built on (Poppler in file order and in reading order, pdfminer.six, pypdf, pdf.js)
+- **Checks each one reads exactly your source text**, word for word and in order, and keeps every dated job line on one line so dates stay tied to the right job
+- **Catches the quiet failures:** zero-width spaces from Google Docs, unmapped fonts, missing keywords, a lone last word, a bullet list split across a page break
+- **Writes one self-contained HTML report** with page thumbnails, to open or send
+- Not the commercial parsers inside Workday or Greenhouse; a real application's autofill is the final word
+
+See [`resume-ats-check/SKILL.md`](resume-ats-check/SKILL.md). To try it on the invented resume in `resume-ats-check/example/`:
+
+```bash
+cd resume-ats-check/scripts && npm ci && pip3 install --user pdfminer.six pypdf pikepdf
+cd .. && python3 scripts/verify.py --ref example/resume.txt example:example/resume.pdf
+```
+
+It needs Poppler (`brew install poppler` or `apt install poppler-utils`). To use it as its own skill, link it into your skills directory:
+
+```bash
+ln -s ~/.claude/skills/job-search/resume-ats-check ~/.claude/skills/resume-ats-check
+```
+
 ## Installation
 
 ```bash
