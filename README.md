@@ -12,7 +12,7 @@ It queries public job APIs (RemoteOK, Remotive, Greenhouse, Ashby, Lever, and â€
 
 **Finds more jobs, and finds them reliably**
 - **Contract mode** (`--mode contract`) looks for contract, 1099 and C2C language instead of seniority, adds We Work Remotely and Himalayas as sources, and keeps hourly rates apart from annualized salaries.
-- **Dead feeds pruned and reported.** 435 of about 620 Greenhouse, Ashby and Lever tokens were returning 404, and each fetcher swallowed the error, so a run silently searched a fraction of its list. The dead ones are gone, 79 companies found under another ATS or slug were added (about 220 feeds today, every one live when checked), and every run now ends with an `Unreachable feeds (N)` line. That line also caught a crash on a null location that dropped a company's whole board.
+- **Dead feeds pruned and reported.** 435 of about 620 Greenhouse, Ashby and Lever tokens were returning 404, and each fetcher swallowed the error, so a run silently searched a fraction of its list. The dead ones are gone, 79 companies found under another ATS or slug were added (about 220 company feeds today), and every run now ends with an `Unreachable feeds (N)` line. That line also caught a crash on a null location that dropped a company's whole board.
 - **Salary parsing fixed.** "401k" in benefits text was read as a $401,000 salary on most postings that mentioned it.
 
 **Judges fit better**
