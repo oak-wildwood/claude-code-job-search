@@ -6,13 +6,13 @@ A [Claude Code](https://claude.ai/code) skill that finds remote software enginee
 
 It queries public job APIs (RemoteOK, Remotive, Greenhouse, Ashby, Lever, and — contract mode only — We Work Remotely and Himalayas), applies a coarse keyword filter, then hands the results to Claude to judge real fit against your profile. You get a ranked shortlist and go through it one-by-one: apply or reject.
 
-**Tuned for frontend and full-stack roles.** The pre-filter and the `has_frontend_work` gate drop any role whose job description shows no frontend work, and the search terms lean Vue, Angular and React. For backend or other roles, change `TECH` and `HIMALAYAS_QUERIES` in `find_jobs.py`, `FRONTEND_STACK` and `FRONTEND_TITLE` in `prefilter.py`, and remove `has_frontend_work` from `hard_gates` in your `config.json`.
+**Tuned for frontend and full-stack roles.** The pre-filter and the `has_frontend_work` gate drop roles whose title and job description show no frontend work (and frontend stacks you don't use), the rubric weights `frontend_fit` above `backend_fit`, and the search terms lean Vue, Angular and React. For backend or other roles, change `TECH` and `HIMALAYAS_QUERIES` in `find_jobs.py`, `FRONTEND_STACK` and `FRONTEND_TITLE` in `prefilter.py`, and in your `config.json` remove `has_frontend_work` from `hard_gates` and rebalance the `frontend_fit` and `backend_fit` weights under `judge_rubric.dimensions`.
 
 ## What's different from the original
 
 **Finds more jobs, and finds them reliably**
 - **Contract mode** (`--mode contract`) looks for contract, 1099 and C2C language instead of seniority, adds We Work Remotely and Himalayas as sources, and keeps hourly rates apart from annualized salaries.
-- **Dead feeds pruned and reported.** 435 of about 620 Greenhouse, Ashby and Lever tokens were returning 404, and each fetcher swallowed the error, so a run silently searched a fraction of its list. The dead ones are gone, 79 companies found under another ATS or slug were added, and every run now ends with an `Unreachable feeds (N)` line. That line also caught a crash on a null location that dropped a company's whole board.
+- **Dead feeds pruned and reported.** 435 of about 620 Greenhouse, Ashby and Lever tokens were returning 404, and each fetcher swallowed the error, so a run silently searched a fraction of its list. The dead ones are gone, 79 companies found under another ATS or slug were added (about 220 feeds today, every one live when checked), and every run now ends with an `Unreachable feeds (N)` line. That line also caught a crash on a null location that dropped a company's whole board.
 - **Salary parsing fixed.** "401k" in benefits text was read as a $401,000 salary on most postings that mentioned it.
 
 **Judges fit better**
@@ -67,7 +67,7 @@ Both of the last two are kept for users without job-funnel and are skipped when 
 
 ### Optional: job-funnel backend
 
-job-funnel is the author's personal job-search tracker (a CLI and web UI over SQLite). It isn't public, so most users can skip this. With a `job_funnel` section in `config.json`, a run filters out postings already applied to or passed on, records each pick with its rubric scores, and ends with a link to the tracker's To Apply page instead of a terminal triage. `SKILL.md` documents the section and the commands it uses.
+job-funnel is the author's personal job-search tracker (a CLI and web UI over SQLite). It isn't public, so most users can skip this. With a `job_funnel` section in `config.json`, a run filters out postings already applied to or passed on, records each pick with its rubric scores, and ends with a link to the tracker's To Apply page instead of a terminal triage. `SKILL.md` documents the section and the commands it uses. Set `cli` to an absolute path (`~` is not expanded), and point it at a pinned checkout rather than a working tree, so unmerged branches never touch real data.
 
 **Without a `job_funnel` section, nothing changes**, and `config.example.json` deliberately leaves it out.
 
