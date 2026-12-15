@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CHECKER = HERE / "check_layout.py"
 JUNK = re.compile(r"[​-‍﻿⁠-�]|\(cid:\d+\)")
-KEYWORDS = []  # loaded from --keywords (default: keywords.txt next to this script, else keywords.example.txt)
+KEYWORDS = []  # loaded from --keywords (default: keywords.txt next to this script, else none)
 PAGES = None    # set by --pages; None accepts any page count
 
 
@@ -71,12 +71,19 @@ def tokens(text):
 
 
 DATE = re.compile(r"\b(19|20)\d{2}\b")
+BULLET = re.compile(r"^\s*[*\-•●]\s+")  # "* ", "- ", "• " or "● " starts a bullet
+JOB_LINE_MAX = 16  # tokens; a longer dated line is prose (a summary), which may wrap
+
+
+def is_bullet(line):
+    return bool(BULLET.match(line))
 
 
 def dated_lines(ref_text):
-    """Non-bullet source lines that carry a date (job lines like "Title · Place · Dates")."""
+    """Short non-bullet source lines that carry a year: job lines like "Title · Place · Dates".
+    Longer lines are prose, which wraps in any PDF, so they aren't held to one line."""
     return [l.strip() for l in ref_text.splitlines()
-            if l.strip() and not l.lstrip().startswith("* ") and DATE.search(l)]
+            if l.strip() and not is_bullet(l) and DATE.search(l) and len(tokens(l)) <= JOB_LINE_MAX]
 
 
 def lines_intact(text, ref_lines):
@@ -92,6 +99,11 @@ def lines_intact(text, ref_lines):
         else:
             broken.append(line[:70])
     return ok, broken
+
+
+def keywords_missing(flat, keywords):
+    """Keywords not found as whole words, case ignored as ATS keyword matching does."""
+    return [k for k in keywords if not re.search(r"(?<![\w.])" + re.escape(k) + r"(?!\w)", flat, re.I)]
 
 
 def compare(ref, got):
@@ -120,7 +132,7 @@ def check_pdf(pdf, ref_tokens, ref_text):
         status, diffs = compare(ref_tokens, tokens(text))
         junk = sorted({f"U+{ord(c):04X}" if len(c) == 1 else c for c in JUNK.findall(text)})
         flat = " ".join(text.split())  # a keyword may wrap across lines
-        missing = [k for k in KEYWORDS if not re.search(r"(?<![\w.])" + re.escape(k) + r"(?!\w)", flat)]
+        missing = keywords_missing(flat, KEYWORDS)
         intact, broken = lines_intact(text, dated)
         r["extractors"].append({"name": name, "desc": desc, "status": status, "diffs": diffs[:12],
                                 "lines_total": len(dated), "lines_intact": intact, "lines_broken": broken,
@@ -140,7 +152,10 @@ def check_pdf(pdf, ref_tokens, ref_text):
     title = re.search(r"Title:\s+(.*)", info)
     r["title"] = title.group(1).strip() if title else ""
     lay = subprocess.run([sys.executable, str(CHECKER), "--pages", str(PAGES or r["pages"]), pdf], capture_output=True, text=True)
-    r["layout"] = [l.strip() for l in lay.stdout.splitlines()[1:] if l.strip()]
+    if lay.returncode not in (0, 1) or not lay.stdout.strip():  # a crashed check is a failure, not a pass
+        r["layout"] = [f"LAYOUT CHECK FAILED: {(lay.stderr.strip().splitlines() or ['no output'])[-1][:200]}"]
+    else:
+        r["layout"] = [l.strip() for l in lay.stdout.splitlines()[1:] if l.strip()]
     r["layout"] += [i for i in split_lists(pdf, r["pages"], ref_text) if not any("LIST SPLIT" in l for l in r["layout"])]
     return r
 
@@ -156,8 +171,8 @@ def split_lists(pdf, pages, ref_text):
     page that holds its first eight words."""
     groups, cur = [], []
     for line in ref_text.splitlines():
-        if line.lstrip().startswith("* "):
-            cur.append(line.lstrip()[2:])
+        if is_bullet(line):
+            cur.append(BULLET.sub("", line))
         elif line.strip():
             if cur:
                 groups.append(cur)
@@ -191,14 +206,14 @@ def main():
     ap.add_argument("--json")
     ap.add_argument("--label", default="")
     ap.add_argument("--pages", type=int, help="required page count (default: any)")
-    ap.add_argument("--keywords", default=str(HERE / "keywords.txt") if (HERE / "keywords.txt").exists()
-                    else str(HERE / "keywords.example.txt"))
+    ap.add_argument("--keywords", help="keyword file (default: keywords.txt next to this script, if it exists)")
     ap.add_argument("pdfs", nargs="+", help="kind:path, kind = designed | plain")
     a = ap.parse_args()
     global PAGES
     PAGES = a.pages
-    KEYWORDS[:] = [l.strip() for l in Path(a.keywords).read_text().splitlines()
-                   if l.strip() and not l.startswith("#")]
+    kw_file = a.keywords or (HERE / "keywords.txt" if (HERE / "keywords.txt").exists() else None)
+    KEYWORDS[:] = [l.strip() for l in Path(kw_file).read_text(encoding="utf-8").splitlines()
+                   if l.strip() and not l.startswith("#")] if kw_file else []
     ref_text = Path(a.ref).read_text(encoding="utf-8-sig")
     ref_tokens = tokens(ref_text)
     report = {"pages_required": PAGES, "keywords_total": len(KEYWORDS), "generated": datetime.datetime.now().isoformat(timespec="minutes"),
@@ -220,7 +235,7 @@ def main():
         print(f"   pages {r['pages']}, fonts ok {all(f['ok'] for f in r['fonts'])}, "
               f"tagged {r['tagged']}, layout {r['layout'] or 'clean'}")
     if a.json:
-        Path(a.json).write_text(json.dumps(report, indent=1))
+        Path(a.json).write_text(json.dumps(report, indent=1), encoding="utf-8")
     sys.exit(1 if failed else 0)
 
 

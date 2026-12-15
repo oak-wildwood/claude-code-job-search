@@ -7,7 +7,7 @@ Page thumbnails come from PNG previews next to each PDF or in the report's folde
 e.g. from `pdftoppm -r 90 -png x.pdf x`; missing previews are skipped.
 The output is one self-contained HTML file (thumbnails inlined), ready to open or share.
 """
-import base64, html, json, sys
+import base64, html, json, re, sys
 from pathlib import Path
 
 E = html.escape
@@ -29,7 +29,7 @@ def thumb(pdf_path, page):
 def checks(e, kw_total):
     """The checks behind one parser's verdict: [(label, ok, text)]."""
     words_ok = e["status"] in ("exact", "case")
-    words = ("every word, in order" if e["status"] == "exact" else "every word, in order (caps labels)") \
+    words = ("every word, in order" if e["status"] == "exact" else "every word, in order (case ignored)") \
         if words_ok else f'{e["diff_count"]} difference{"s" * (e["diff_count"] != 1)}'
     lt, li = e.get("lines_total", 0), e.get("lines_intact", 0)
     kw_found = kw_total - len(e.get("keywords_missing", []))
@@ -99,11 +99,11 @@ def diffs_block(r):
     return "".join(out)
 
 
-def variant_section(rep):
+def variant_section(rep, n=1):
     designed = [p for p in rep["pdfs"] if p["kind"] != "plain"]
     plain = [p for p in rep["pdfs"] if p["kind"] == "plain"]
     cols = designed + plain
-    d = designed[0]
+    shown = designed or plain  # file checks, diffs and thumbnails for each candidate
     kw = rep.get("keywords_total", 0)
     if len(cols) == 1:  # one PDF: checks as columns, so the table fills its width evenly
         heads = "".join(f'<th scope="col" class="c">{h}</th>' for h in CHECK_HEADS) + '<th scope="col" class="r">Result</th>'
@@ -112,7 +112,7 @@ def variant_section(rep):
         table_cls = "grid single"
     else:
         heads = "".join(
-            f'<th scope="col">{"Plain (baseline)" if p["kind"] == "plain" else p["kind"].capitalize()}'
+            f'<th scope="col">{"Plain (baseline)" if p["kind"] == "plain" else E(p["kind"].capitalize())}'
             f'<small>{E(Path(p["file"]).name)}</small></th>' for p in cols)
         body = ""
         for i, e in enumerate(cols[0]["extractors"]):
@@ -120,52 +120,54 @@ def variant_section(rep):
             body += f'<tr><th scope="row">{E(e["name"])}<small>{E(e["desc"])}</small></th>{cells}</tr>'
         table_cls = "grid"
     verdict_ok = all(p["passed"] for p in designed)
+    label = rep["label"] or Path(cols[0]["file"]).stem
+    details = "".join(f"""
+  <div class="two">
+    <div>
+      <h3>File checks{f": {E(Path(d['file']).name)}" if len(shown) > 1 else ""}</h3>
+      <ul class="checks">{file_checks(d)}</ul>
+      {diffs_block(d)}
+    </div>
+    <figure class="pages">{thumb(d['file'], 1)}{thumb(d['file'], 2)}<figcaption>{E(Path(d['file']).name)}</figcaption></figure>
+  </div>""" for d in shown)
     plain_note = ""
     if plain and not plain[0]["passed"]:
         plain_note = ('<p class="aside">The plain PDF is a baseline for comparison. Its findings '
                       "don't block the others.</p>")
     return f"""
-<section class="variant" id="{E(rep['label'].lower())}">
+<section class="variant" id="{E(re.sub(r"[^a-z0-9]+", "-", label.lower()))}-{n}">
   <header class="vhead">
     <div>
-      <p class="eyebrow">{E(rep['label'])} resume</p>
+      <p class="eyebrow">{E(label)}</p>
       <h2>{'Every parser read the PDF exactly as the source text' if verdict_ok else 'The PDF needs attention'}</h2>
       <p class="sub">Compared word by word against the source text: {rep['ref_words']} words, in order.</p>
     </div>
     <span class="verdict {'ok' if verdict_ok else 'bad'}">{'Pass' if verdict_ok else 'Fail'}</span>
   </header>
-  <p class="aside">File: <code>{E(Path(d['file']).name)}</code></p>
+  <p class="aside">File: <code>{", ".join(E(Path(d['file']).name) for d in shown)}</code></p>
   <div class="scroll"><table class="{table_cls}"><thead><tr><th scope="col">Parser</th>{heads}</tr></thead><tbody>{body}</tbody></table></div>
-  {plain_note}
-  <div class="two">
-    <div>
-      <h3>File checks</h3>
-      <ul class="checks">{file_checks(d)}</ul>
-      {diffs_block(d)}
-    </div>
-    <figure class="pages">{thumb(d['file'], 1)}{thumb(d['file'], 2)}<figcaption>{E(Path(d['file']).name)}</figcaption></figure>
-  </div>
+  {plain_note}{details}
 </section>"""
 
 
 def main():
-    out, reports = sys.argv[1], [json.loads(Path(p).read_text()) for p in sys.argv[2:]]
+    out, reports = sys.argv[1], [json.loads(Path(p).read_text(encoding="utf-8")) for p in sys.argv[2:]]
     PREVIEW_DIRS.append(Path(out).parent)
     generated = reports[0]["generated"].replace("T", " ")
     all_ok = all(p["passed"] for r in reports for p in r["pdfs"] if p["kind"] != "plain")
-    sections = "".join(variant_section(r) for r in reports)
+    sections = "".join(variant_section(r, n) for n, r in enumerate(reports, 1))
     parsers = len(reports[0]["pdfs"][0]["extractors"])
-    page = f"""<title>Resume ATS Report</title>
-<meta name="claude:viewport-fit-sides" content="cover">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap">
+    page = f"""<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resume ATS Report</title>
 <style>
 /* Layout: an ink band carrying the verdict, then one ruled section per resume version. */
 :root {{
   --ink: #0e1018; --band-fg: #f1eee7; --gold: #e8c98c;
   --bg: #fbfaf7; --fg: #151821; --mute: #5d6273; --line: #e3dfd4; --raise: #ffffff;
   --ok: #1f7a4d; --ok-bg: #e4f3ea; --bad: #b3261e; --bad-bg: #fbe6e4; --accent: #8a6a2f;
-  --display: "Space Grotesk", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace;
+  --display: system-ui, sans-serif; --mono: ui-monospace, monospace;
 }}
 @media (prefers-color-scheme: dark) {{ :root:not([data-theme="light"]) {{
   --bg: #12141c; --fg: #ebe8e1; --mute: #9aa0b2; --line: #2a2f3f; --raise: #181b25;
@@ -260,7 +262,7 @@ footer code {{ font-family: var(--mono); font-size: 12px; }}
   <p>The source text is the reference. A plain PDF, when included, is a baseline for comparison and never fails the run. These are the text extractors resume parsers are built on, not the commercial parsers inside Workday or Greenhouse; a real application's autofill is the final word. Checked by the <code>resume-ats-check</code> skill.</p>
 </footer>
 """
-    Path(out).write_text(page)
+    Path(out).write_text(page, encoding="utf-8")
     print(f"wrote {out}")
 
 

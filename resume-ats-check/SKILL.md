@@ -16,13 +16,14 @@ Scripts live in `scripts/` next to this file:
 | `report.py` | Turns one or more JSON files into a single self-contained HTML report. |
 | `check_layout.py` | Layout check (one-word last lines, lists split across pages). Called by `verify.py`. |
 | `pdfjs_text.mjs` | pdf.js extractor. Called by `verify.py`. |
-| `keywords.example.txt` | Example keywords. Copy to `keywords.txt` (git-ignored) and list the user's own skills. |
+| `test_verify.py` | Unit tests for the checks (`python3 -m unittest test_verify` in `scripts/`). No PDF tools needed. |
+| `keywords.example.txt` | Example keywords. Copy to `keywords.txt` (git-ignored) and list the user's own skills. With neither `keywords.txt` nor `--keywords`, no keywords are checked. |
 
 ## Inputs
 
 1. **The reference text:** what the PDF should say, as plain text, from the user's source
    document (a Google Docs "Download as plain text", a Markdown or text resume, a Word export).
-   Lines starting `* ` are bullets, which the split-list check uses. Ask the user which source
+   Lines starting `* `, `- `, `• ` or `● ` are bullets, which the split-list check uses. Ask the user which source
    the PDF should match; **never use the PDF's own text as the reference**, since that can't fail.
 2. **PDFs, each as `kind:path`.**
    - `plain:` is a baseline (for example a plain export of the same document). It is reported,
@@ -48,18 +49,17 @@ the report is; it is one HTML file with the thumbnails inlined, so it can be ope
 To try it without a resume of your own, `example/` has an invented one:
 
 ```
-python3 $S/verify.py --ref example/resume.txt example:example/resume.pdf
+python3 $S/verify.py --ref example/resume.txt --keywords $S/keywords.example.txt example:example/resume.pdf
 ```
 
 ## What passes
 
 For each candidate PDF, every extractor must:
-- **match the words:** exactly the reference's words, in order (punctuation, and case of
-  uppercase labels, ignored)
-- **keep job lines whole:** each source line with a year (a job's title, place and dates) comes
-  out as one line
+- **match the words:** exactly the reference's words, in order (punctuation and case ignored)
+- **keep job lines whole:** each short source line with a year (a job's title, place and dates,
+  up to 16 words) comes out as one line. Longer lines are prose and may wrap.
 - **have no junk characters:** zero-width spaces, BOMs, private-use glyphs, `(cid:N)`
-- **contain every keyword** in the keyword file
+- **contain every keyword** in the keyword file, as a whole word (case ignored)
 
 The PDF must also:
 - have the required page count, when `--pages` is given

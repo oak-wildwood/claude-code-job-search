@@ -38,7 +38,7 @@ See [`resume-ats-check/SKILL.md`](resume-ats-check/SKILL.md). To try it on the i
 
 ```bash
 cd resume-ats-check/scripts && npm ci && pip3 install --user pdfminer.six pypdf pikepdf
-cd .. && python3 scripts/verify.py --ref example/resume.txt example:example/resume.pdf
+cd .. && python3 scripts/verify.py --ref example/resume.txt --keywords scripts/keywords.example.txt example:example/resume.pdf
 ```
 
 It needs Poppler (`brew install poppler` or `apt install poppler-utils`). To use it as its own skill, link it into your skills directory:
@@ -148,7 +148,8 @@ Claude will fetch the JD, tailor your resume and cover letter, and output Markdo
 ## Requirements
 
 - [Claude Code](https://claude.ai/code) (CLI, desktop app, or IDE extension)
-- Python 3.8+ (stdlib only — no pip installs needed)
+- Python 3.8+ (stdlib only — no pip installs needed) for `/job-search` and `/resume-cover`
+- `/resume-ats-check` only: Python 3.9+ with `pdfminer.six`, `pypdf` and `pikepdf`, Node 18+, and Poppler (see its section above)
 - Google Chrome or Chromium (macOS only, for PDF rendering via `--pdf`; Markdown output works without it)
 
 ## Adding company ATS feeds
