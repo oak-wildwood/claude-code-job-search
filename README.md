@@ -57,7 +57,7 @@ See [`resume-ats-check/SKILL.md`](resume-ats-check/SKILL.md). To try it on the i
 
 ```bash
 cd resume-ats-check/scripts && npm ci && pip3 install --user pdfminer.six pypdf pikepdf
-cd .. && python3 scripts/verify.py --ref example/resume.txt --keywords scripts/keywords.example.txt example:example/resume.pdf
+cd .. && scripts/resume-lint example/resume.pdf --source example/resume.txt --keywords scripts/keywords.example.txt --html
 ```
 
 It needs Poppler (`brew install poppler` or `apt install poppler-utils`). To use it as its own skill, link it into your skills directory:
