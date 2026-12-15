@@ -9,3 +9,7 @@ __pycache__/
 # Personal network list for the judge step; never commit
 network.local.json
 *.local.json
+
+# resume-ats-check: your own keyword list and installed pdf.js
+resume-ats-check/scripts/keywords.txt
+resume-ats-check/scripts/node_modules/
