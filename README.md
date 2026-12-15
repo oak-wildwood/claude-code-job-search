@@ -1,10 +1,29 @@
 # claude-code-job-search
 
-Based on [Tom Colarusso's claude-code-job-search](https://github.com/Yodablues/claude-code-job-search) (MIT), extended with a contract/1099 search mode, a Markdown+PDF resume-cover pipeline, and assorted fixes. See `LICENSE` for copyright details.
+Based on [Tom Colarusso's claude-code-job-search](https://github.com/Yodablues/claude-code-job-search) (MIT), and extended well past it (see [What's different from the original](#whats-different-from-the-original)). See `LICENSE` for copyright details.
 
 A [Claude Code](https://claude.ai/code) skill that finds remote software engineering jobs — full-time or contract — filters them against your resume and salary/rate requirements, and walks you through a triage workflow — all from your terminal.
 
-It queries public job APIs (RemoteOK, Remotive, Greenhouse, Ashby, Lever, and — contract mode only — We Work Remotely), applies a coarse keyword filter, then hands the results to Claude to judge real fit against your profile. You get a ranked shortlist and go through it one-by-one: apply or reject.
+It queries public job APIs (RemoteOK, Remotive, Greenhouse, Ashby, Lever, and — contract mode only — We Work Remotely and Himalayas), applies a coarse keyword filter, then hands the results to Claude to judge real fit against your profile. You get a ranked shortlist and go through it one-by-one: apply or reject.
+
+**Tuned for frontend and full-stack roles.** The pre-filter and the `has_frontend_work` gate drop roles whose title and job description show no frontend work (and frontend stacks you don't use), the rubric weights `frontend_fit` above `backend_fit`, and the search terms lean Vue, Angular and React. For backend or other roles, change `TECH` and `HIMALAYAS_QUERIES` in `find_jobs.py`, `FRONTEND_STACK` and `FRONTEND_TITLE` in `prefilter.py`, and in your `config.json` remove `has_frontend_work` from `hard_gates` and rebalance the `frontend_fit` and `backend_fit` weights under `judge_rubric.dimensions`.
+
+## What's different from the original
+
+**Finds more jobs, and finds them reliably**
+- **Contract mode** (`--mode contract`) looks for contract, 1099 and C2C language instead of seniority, adds We Work Remotely and Himalayas as sources, and keeps hourly rates apart from annualized salaries.
+- **Dead feeds pruned and reported.** 435 of about 620 Greenhouse, Ashby and Lever tokens were returning 404, and each fetcher swallowed the error, so a run silently searched a fraction of its list. The dead ones are gone, 79 companies found under another ATS or slug were added (about 220 company feeds today), and every run now ends with an `Unreachable feeds (N)` line. That line also caught a crash on a null location that dropped a company's whole board.
+- **Salary parsing fixed.** "401k" in benefits text was read as a $401,000 salary on most postings that mentioned it.
+
+**Judges fit better**
+- **A cheap pre-filter** (`prefilter.py`) sits between gathering and Claude's judgment: it drops over-level titles, roles under the pay floor, roles with no sign of frontend work and duplicates. A typical full-time run goes from about 800 postings to under 300 to judge.
+- **Stack tags from the full job description.** Claude used to see only a 700-character snippet, usually the company intro, so a role asking for Vue scored as "framework unstated". Each posting now carries the stack terms its full description names.
+- **A weighted fit rubric.** Hard gates decide keep or drop; eight weighted 1–5 dimensions (frontend fit, backend fit, scope, comp, freshness, remote durability, network, company health) rank the rest into bands A to D, with freshness scored from each feed's real posting dates. Weights and bands live in `config.json`.
+
+**Fits a real workflow**
+- **`resume-cover` writes Markdown first**, with a submission-ready PDF from headless Chrome on request, replacing the python-docx path. Cover letter openings vary instead of repeating.
+- **Personal settings stay out of the code.** Paths and filename patterns come from the git-ignored `config.json`, and your network list from a git-ignored `network.local.json`.
+- **An optional tracker backend** (below) for anyone who keeps their search in a database.
 
 ## Skills included
 
@@ -48,30 +67,9 @@ Both of the last two are kept for users without job-funnel and are skipped when 
 
 ### Optional: job-funnel backend
 
-job-funnel is a local job-search funnel tracker with a CLI and a web UI. It is opt-in: `config.example.json` leaves it out on purpose, so copying the example never turns it on. If you use it, add this section to your git-ignored `config.json` (in this skill's directory):
+job-funnel is the author's personal job-search tracker (a CLI and web UI over SQLite). It isn't public, so most users can skip this. With a `job_funnel` section in `config.json`, a run filters out postings already applied to or passed on, records each pick with its rubric scores, and ends with a link to the tracker's To Apply page instead of a terminal triage. `SKILL.md` documents the section and the commands it uses. Set `cli` to an absolute path (`~` is not expanded), and point it at a pinned checkout rather than a working tree, so unmerged branches never touch real data.
 
-```json
-"job_funnel": {
-  "cli": "/path/to/job-funnel/src/cli.ts",
-  "node": "node",
-  "to_apply_url": "http://localhost:8766/to-apply"
-}
-```
-
-- `cli` is the job-funnel CLI to run, as an absolute path (`~` is not expanded). Point it at a pinned checkout, such as the one job-funnel's serve agent runs from, rather than a working tree, so unmerged branches never touch real data.
-- `node` is the Node executable.
-- `to_apply_url` is where the To Apply page is served.
-
-With this section present, a run:
-1. filters the pre-filtered postings through job-funnel's `filter` (dropping ones already applied or passed; no backup import is needed) and stops if it fails, rather than showing an unfiltered list;
-2. records each shortlisted posting with its note, pay and snippet, plus its band, score and dimension scores when `judge_rubric` is set (`record surfaced`);
-3. ends with one line pointing at the To Apply page instead of a long terminal triage.
-
-Say "triage with me" for the one-by-one chat flow: Pass, Pass Company (blocks the company), and Save write the same records the page would; Apply records nothing, since you log applications in your own application log, which job-funnel reads.
-
-Claude defines `funnel` as a shell function inside each Bash call (e.g. `funnel() { node /path/to/cli.ts "$@"; }`), because each call is a fresh shell.
-
-**Without a `job_funnel` section, nothing changes.**
+**Without a `job_funnel` section, nothing changes**, and `config.example.json` deliberately leaves it out.
 
 ### Resume & cover letter setup
 
