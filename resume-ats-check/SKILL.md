@@ -16,6 +16,8 @@ Scripts live in `scripts/` next to this file:
 | `resume_lint.py` | The checks behind `resume-lint`, importable. |
 | `report.py` | Turns one or more JSON files into a single HTML report, one section per file. |
 | `verify.py` | The older entry point: `resume-lint` with `--ref` for `--source`. |
+| `traps.py` | The known-trap checks (see Known traps). Called by `resume-lint`. |
+| `make_fixtures.py` | Rebuilds `fixtures/`, one PDF per trap, with headless Chrome. |
 | `check_layout.py` | Layout check (one-word last lines, lists split across pages). Called by `resume-lint`. |
 | `pdfjs_text.mjs` | pdf.js extractor. Called by `resume-lint`. |
 | `test_*.py` | Tests (`python3 -m unittest` in `scripts/`). The end-to-end ones skip without Poppler and pdf.js. |
@@ -55,6 +57,30 @@ To try it without a resume of your own, `example/` has an invented one:
 ```
 $S/resume-lint example/resume.pdf --source example/resume.txt --keywords $S/keywords.example.txt
 ```
+
+## Known traps
+
+Each PDF is also checked for eleven named traps, each one a way a real resume build broke a
+parser's reading. A trap found fails the PDF, and the report and JSON (`traps`) say which and why:
+
+| Trap | Usual cause |
+|---|---|
+| Zero-width spaces | Google Docs export, U+200B after bullets |
+| Scrambled file order | positioned text boxes (`position: relative` or `absolute`) |
+| Missing spaces | narrow word gaps |
+| Fake columns | chips or an aligned label column read as columns |
+| Dropped symbols | "→" and other symbols in a fallback font or drawn as graphics |
+| Vanished spaces | a variable font in Chrome |
+| Split hyphenated words | a line break at a hyphen |
+| Dates split from job title | a right-aligned or offset date column |
+| List split across pages | a page break inside a bullet group |
+| Blurry decoration | CSS gradients or small images printed below 150 ppi |
+| One-word last lines | a paragraph wrapping its last word alone |
+
+Scrambled file order, fake columns, dates split and split lists need `--source` and are skipped
+without it. Each trap has a fixture in `fixtures/` (the invented example resume, changed just
+enough to spring it), which `test_traps.py` checks. To rebuild them, run
+`scripts/make_fixtures.py` (needs Chrome).
 
 ## No source text
 
