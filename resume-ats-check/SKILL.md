@@ -74,10 +74,10 @@ parser's reading. A trap found fails the PDF, and the report and JSON (`traps`) 
 | Split hyphenated words | a line break at a hyphen |
 | Dates split from job title | a right-aligned or offset date column |
 | List split across pages | a page break inside a bullet group |
-| Blurry decoration | CSS gradients or small images printed below 150 ppi |
+| Blurry decoration | small images or rasterized effects printed below 150 ppi |
 | One-word last lines | a paragraph wrapping its last word alone |
 
-Scrambled file order, fake columns, dates split and split lists need `--source` and are skipped
+Scrambled file order, fake columns, dates split, split lists and one-word last lines need `--source` and are skipped
 without it. Each trap has a fixture in `fixtures/` (the invented example resume, changed just
 enough to spring it), which `test_traps.py` checks. To rebuild them, run
 `scripts/make_fixtures.py` (needs Chrome).

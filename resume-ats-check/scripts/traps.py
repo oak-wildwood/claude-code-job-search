@@ -127,10 +127,14 @@ def vanished_spaces(ctx):
             if lost >= VANISHED_SHARE * len(ctx.ref)]
 
 
+LINE_MARKER = re.compile(r"^\s*[^\w\s]\s+", re.M)  # "● ", "▪ ", "* ": a bullet, often drawn as a graphic
+
+
 def symbols(text):
-    """Counts of non-ASCII symbols (arrows, stars, check marks) in a text."""
+    """Counts of non-ASCII symbols (arrows, stars, check marks) in a text, leaving out a marker
+    that starts a line: bullets are usually drawn, not typed, so no parser reads them back."""
     counts = {}
-    for c in text or "":
+    for c in LINE_MARKER.sub("", text or ""):
         if ord(c) > 127 and unicodedata.category(c).startswith("S"):
             counts[c] = counts.get(c, 0) + 1
     return counts
@@ -163,10 +167,18 @@ def split_hyphenated(ctx):
 
 
 def dates_split(ctx):
+    """Job lines a parser broke, leaving out lines it broke only by losing spaces (that's a
+    spacing trap, not a date column)."""
     if ctx.ref_text is None:
         return None
-    return [f"{e['name']}: {len(e['lines_broken'])} job line(s) broken, e.g. \"{e['lines_broken'][0][:50]}\""
-            for e in ctx.result["extractors"] if e.get("lines_broken")]
+    out = []
+    for e in ctx.result["extractors"]:
+        got = ctx.readings.get(e["name"])
+        merged = {t.lower() for kind, a, _ in respaced(ctx.ref, got) if kind == "merged" for t in a} if got and ctx.ref else set()
+        broken = [l for l in e.get("lines_broken", []) if not merged & set(low(ctx.tokens(l)))]
+        if broken:
+            out.append(f"{e['name']}: {len(broken)} job line(s) broken, e.g. \"{broken[0][:50]}\"")
+    return out
 
 
 def list_split(ctx):
@@ -183,7 +195,7 @@ def blurry_decoration(ctx):
         f = line.split()
         if len(f) >= 14 and f[2] == "image":
             ppi = min(int(f[12]), int(f[13]))
-            if ppi < MIN_PPI:
+            if ppi < MIN_PPI and min(int(f[3]), int(f[4])) > 2:  # a 1-2 px rule or strip prints sharp
                 found.append(f"p{f[0]}: {f[3]}×{f[4]} px image printed at {ppi} ppi")
     return found
 
@@ -195,7 +207,7 @@ def one_word_last_lines(ctx):
     found = [l for l in ctx.result["layout"] if l.startswith("SHORT LAST LINE")]
     text = ctx.texts.get("Poppler · reading order")
     if ctx.ref_text is None or text is None:
-        return found
+        return found or None  # graphic bullets hide paragraph ends from the layout check
     lines = [low(ctx.tokens(l)) for l in text.splitlines()]
     lines = [l for l in lines if l]
     for para in ctx.ref_text.splitlines():
@@ -221,7 +233,7 @@ TRAPS = [
     ("split-hyphenated-words", "Split hyphenated words", "a line break at a hyphen", split_hyphenated),
     ("dates-split-from-title", "Dates split from job title", "a right-aligned or offset date column", dates_split),
     ("list-split-across-pages", "List split across pages", "a page break inside a bullet group", list_split),
-    ("blurry-decoration", "Blurry decoration", "CSS gradients or small images printed as low-resolution rasters", blurry_decoration),
+    ("blurry-decoration", "Blurry decoration", "small images or rasterized effects printed below 150 ppi", blurry_decoration),
     ("one-word-last-lines", "One-word last lines", "a paragraph wrapping its last word alone", one_word_last_lines),
 ]
 

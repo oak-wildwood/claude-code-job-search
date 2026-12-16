@@ -1,7 +1,7 @@
 """Tests for the known-trap checks: python3 -m unittest test_traps (in scripts/).
 The unit tests need nothing installed. The fixture tests run resume-lint on ../fixtures/ and
 are skipped when Poppler or pdf.js isn't installed."""
-import io, shutil, unittest
+import io, shutil, tempfile, unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -77,7 +77,8 @@ class Detectors(unittest.TestCase):
         self.assertEqual(traps.dropped_symbols(c), ["pypdf drops → (U+2192)"])
         c = ctx("", texts={"pypdf": "2021 2025", "pdf.js": "2021 → 2025"}, source=False)
         self.assertEqual(traps.dropped_symbols(c), ["pypdf drops → (U+2192)"])
-        self.assertEqual(traps.symbols("a·b • c → d ★"), {"→": 1, "★": 1})  # middots and bullets aren't symbols
+        self.assertEqual(traps.symbols("a·b • c → d ★"), {"→": 1, "★": 1})  # middots and • are punctuation
+        self.assertEqual(traps.symbols("● Led\n  ▪ Built → shipped\n* Ran"), {"→": 1})  # line-leading bullets don't count
 
     def test_zero_width_ignores_other_junk(self):
         c = ctx(extractors=[{"name": "pypdf", "junk": ["U+200B", "(cid:3)"]}, {"name": "pdf.js", "junk": ["(cid:3)"]}])
@@ -91,6 +92,27 @@ class Detectors(unittest.TestCase):
         found = traps.one_word_last_lines(c)
         self.assertEqual(len(found), 1)  # the skills list isn't prose
         self.assertIn('"half" alone', found[0])
+
+    def test_one_word_last_lines_skips_without_the_source(self):
+        self.assertIsNone(traps.one_word_last_lines(ctx(texts={"Poppler · reading order": "x"}, source=False)))
+
+    def test_merged_job_line_is_not_a_split_date(self):
+        line = "Senior Engineer · Acme · 2021 to 2025"
+        c = ctx(line, {"pdf.js": "SeniorEngineer · Acme · 2021 to 2025"},
+                extractors=[{"name": "pdf.js", "lines_broken": [line]}])
+        self.assertEqual(traps.dates_split(c), [])
+        c = ctx(line, {"pdf.js": "Senior Engineer · Acme ·\n2021 to 2025"}, extractors=[{"name": "pdf.js", "lines_broken": [line]}])
+        self.assertEqual(len(traps.dates_split(c)), 1)
+
+    def test_thin_rules_are_not_blurry(self):
+        real = traps.subprocess.run
+        listing = ("page num type width height color comp bpc enc interp object ID x-ppi y-ppi size ratio\n---\n"
+                   "1 0 image 600 1 rgb 3 8 image no 4 0 86 86 1K 1%\n1 1 image 24 6 rgb 3 8 image no 5 0 3 44 77B 18%\n")
+        traps.subprocess.run = lambda *a, **k: type("R", (), {"stdout": listing})()
+        try:
+            self.assertEqual(traps.blurry_decoration(ctx()), ["p1: 24×6 px image printed at 3 ppi"])
+        finally:
+            traps.subprocess.run = real
 
     def test_crashed_detector_is_found_not_passed(self):
         real = traps.TRAPS
@@ -118,12 +140,26 @@ class Fixtures(unittest.TestCase):
     def test_every_trap_has_a_fixture(self):
         self.assertEqual(sorted(p.stem for p in FIXTURES.glob("*.pdf")), sorted(IDS))
 
-    def test_each_fixture_springs_its_trap(self):
+    # Traps a fixture springs besides its own, and why: anything else found is a mislabel.
+    ALSO = {
+        "dates-split-from-title": {"scrambled-file-order"},  # the offset date is absolutely positioned
+        "dropped-symbols": {"fake-columns"},  # pdfminer splits the line around the drawn arrow
+    }
+
+    def test_each_fixture_springs_its_trap_and_no_others(self):
         for tid in IDS:
             with self.subTest(tid):
                 found, ok = self.traps_of(FIXTURES / f"{tid}.pdf", FIXTURES / f"{tid}.txt")
-                self.assertEqual(found[tid], "found")
+                self.assertEqual({t for t, s in found.items() if s == "found"}, {tid} | self.ALSO.get(tid, set()))
                 self.assertFalse(ok)
+
+    def test_drawn_bullets_in_the_source_are_not_dropped_symbols(self):
+        src = (EXAMPLE / "resume.txt").read_text(encoding="utf-8").replace("* ", "● ")
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "src.txt").write_text(src, encoding="utf-8")
+            found, ok = self.traps_of(EXAMPLE / "resume.pdf", Path(d, "src.txt"))
+        self.assertEqual(found["dropped-symbols"], "clear")
+        self.assertTrue(ok)
 
     def test_the_clean_example_springs_none(self):
         found, ok = self.traps_of(EXAMPLE / "resume.pdf", EXAMPLE / "resume.txt")
@@ -132,7 +168,8 @@ class Fixtures(unittest.TestCase):
         found, ok = self.traps_of(EXAMPLE / "resume.pdf", None)
         self.assertEqual({s for s in found.values()} - {"skipped"}, {"clear"})
         self.assertEqual({t for t, s in found.items() if s == "skipped"},
-                         {"scrambled-file-order", "fake-columns", "dates-split-from-title", "list-split-across-pages"})
+                         {"scrambled-file-order", "fake-columns", "dates-split-from-title", "list-split-across-pages",
+                          "one-word-last-lines"})
         self.assertTrue(ok)
 
 
