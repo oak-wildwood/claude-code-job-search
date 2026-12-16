@@ -45,7 +45,7 @@ It queries public job APIs (RemoteOK, Remotive, Greenhouse, Ashby, Lever, and �
 - **Outputs Markdown** (source of truth) with a submission-ready PDF rendered on demand via headless Chrome
 - Never fabricates experience — addresses gaps honestly
 
-### `/resume-ats-check` — Does your resume PDF survive the parsers?
+### `/resume-lint` — Does your resume PDF survive the parsers?
 
 - **Reads your PDF with five text extractors** that resume parsers are built on (Poppler in file order and in reading order, pdfminer.six, pypdf, pdf.js)
 - **Checks each one reads exactly your source text**, word for word and in order, and keeps every dated job line on one line so dates stay tied to the right job
@@ -55,12 +55,12 @@ It queries public job APIs (RemoteOK, Remotive, Greenhouse, Ashby, Lever, and �
 - **Writes one self-contained HTML report** with page thumbnails, to open or send
 - Not the commercial parsers inside Workday or Greenhouse; a real application's autofill is the final word
 
-![The resume-lint HTML report for the invented example resume: one PDF fails because three parsers lost its word spaces, and the Known traps grid names the cause](resume-ats-check/docs/report.png)
+![The resume-lint HTML report for the invented example resume: one PDF fails because three parsers lost its word spaces, and the Known traps grid names the cause](resume-lint/docs/report.png)
 
-See [`resume-ats-check/SKILL.md`](resume-ats-check/SKILL.md). To try it on the invented resume in `resume-ats-check/example/`:
+See [`resume-lint/SKILL.md`](resume-lint/SKILL.md). To try it on the invented resume in `resume-lint/example/`:
 
 ```bash
-cd resume-ats-check/scripts && npm ci && pip3 install --user pdfminer.six pypdf pikepdf
+cd resume-lint/scripts && npm ci && pip3 install --user pdfminer.six pypdf pikepdf
 cd .. && scripts/resume-lint example/resume.pdf --source example/resume.txt --keywords scripts/keywords.example.txt --html
 ```
 
@@ -69,14 +69,14 @@ It needs Poppler (`brew install poppler` or `apt install poppler-utils`).
 To check your own resume, run it from anywhere with your PDF and, if you have one, a plain-text copy of the same resume (the words you meant to put in the PDF). Without the text file it still runs, and compares the parsers with each other:
 
 ```bash
-~/.claude/skills/job-search/resume-ats-check/scripts/resume-lint my-resume.pdf --source my-resume.txt --html
+~/.claude/skills/job-search/resume-lint/scripts/resume-lint my-resume.pdf --source my-resume.txt --html
 open resume-lint.html
 ```
 
-Or ask Claude Code with `/resume-ats-check` and it runs the same checks for you. To use it as its own skill, link it into your skills directory:
+Or ask Claude Code with `/resume-lint` and it runs the same checks for you. To use it as its own skill, link it into your skills directory:
 
 ```bash
-ln -s ~/.claude/skills/job-search/resume-ats-check ~/.claude/skills/resume-ats-check
+ln -s ~/.claude/skills/job-search/resume-lint ~/.claude/skills/resume-lint
 ```
 
 ## Installation
@@ -160,7 +160,7 @@ Claude will fetch the JD, tailor your resume and cover letter, and output Markdo
 
 - [Claude Code](https://claude.ai/code) (CLI, desktop app, or IDE extension)
 - Python 3.8+ (stdlib only — no pip installs needed) for `/job-search` and `/resume-cover`
-- `/resume-ats-check` only: Python 3.9+ with `pdfminer.six`, `pypdf` and `pikepdf`, Node 18+, and Poppler (see its section above)
+- `/resume-lint` only: Python 3.9+ with `pdfminer.six`, `pypdf` and `pikepdf`, Node 18+, and Poppler (see its section above)
 - Google Chrome or Chromium (macOS only, for PDF rendering via `--pdf`; Markdown output works without it)
 
 ## Adding company ATS feeds

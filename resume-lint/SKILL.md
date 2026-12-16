@@ -1,9 +1,9 @@
 ---
-name: resume-ats-check
+name: resume-lint
 description: Check whether a resume PDF parses cleanly for applicant tracking systems (ATS), and write a shareable HTML report. Reads the PDF with five text extractors that resume parsers are built on (Poppler in file and reading order, pdfminer.six, pypdf, pdf.js) and checks that each one reads exactly the words of the source text, in order. Also checks hidden characters, keywords, page count, embedded fonts, tagging, clickable links, one-word last lines and lists split across pages. Use when the user asks "will this pass ATS", "does this PDF parse", "check my resume" or "run the ATS check".
 ---
 
-# Resume ATS check
+# Resume Lint
 
 Answers one question with evidence: **does every parser read this PDF as exactly the text it
 should say?** It gives a pass or fail per PDF and one HTML report the user can open or share.

@@ -335,7 +335,7 @@ footer code {{ font-family: var(--mono); font-size: 12px; }}
     <dt>Known traps</dt><dd>Named checks for the ways real resume builds have broken a parser's reading, each with its usual cause. A trap found fails the PDF. Some need the source text and are skipped without it.</dd>
     <dt>File checks</dt><dd>Page count, fonts embedded with text maps (so text can be copied), tagging, clickable links, no lone last words, and no bullet list split across a page break.</dd>
   </dl>
-  <p>The source text is the reference; without one, the parsers are checked against each other, which can't catch a mistake they all make. A plain PDF, when included, is a baseline for comparison and never fails the run. These are the text extractors resume parsers are built on, not the commercial parsers inside Workday or Greenhouse; a real application's autofill is the final word. Checked by <code>resume-lint</code>, from the <code>resume-ats-check</code> skill.</p>
+  <p>The source text is the reference; without one, the parsers are checked against each other, which can't catch a mistake they all make. A plain PDF, when included, is a baseline for comparison and never fails the run. These are the text extractors resume parsers are built on, not the commercial parsers inside Workday or Greenhouse; a real application's autofill is the final word. Checked by <code>resume-lint</code>.</p>
 </footer>
 """
     return page
