@@ -68,10 +68,20 @@ It needs Poppler (`brew install poppler` or `apt install poppler-utils`).
 
 To check your own resume, run it from anywhere with your PDF and, if you have one, a plain-text copy of the same resume (the words you meant to put in the PDF). Without the text file it still runs, and compares the parsers with each other. If your resume is a Google Doc, use **File → Download → Plain text (.txt)** for the source and **File → Download → PDF** for the PDF, and download both again after each edit. Expect the Docs PDF to fail on zero-width spaces: Docs adds them after bullets, and they're real junk in the PDF, not a false alarm. A Markdown or Word resume saved as plain text works the same way.
 
+Put the command on your PATH once, so `resume-lint` works from any folder: link `resume-lint/scripts/resume-lint` into any directory on your PATH (the script finds its own files through the link). For example:
+
 ```bash
-~/.claude/skills/job-search/resume-lint/scripts/resume-lint my-resume.pdf --source my-resume.txt --html
+ln -s ~/.claude/skills/job-search/resume-lint/scripts/resume-lint ~/.local/bin/resume-lint
+```
+
+Then:
+
+```bash
+resume-lint my-resume.pdf --source my-resume.txt --html
 open resume-lint.html
 ```
+
+To also flag keywords missing from the PDF, pass `--keywords my-keywords.txt` (one per line; see `resume-lint/scripts/keywords.example.txt`), or save the list as `resume-lint/scripts/keywords.txt` to use it every run. With neither, keywords aren't checked.
 
 Or ask Claude Code with `/resume-lint` and it runs the same checks for you. To use it as its own skill, link it into your skills directory:
 
