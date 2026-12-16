@@ -50,8 +50,12 @@ It queries public job APIs (RemoteOK, Remotive, Greenhouse, Ashby, Lever, and â€
 - **Reads your PDF with five text extractors** that resume parsers are built on (Poppler in file order and in reading order, pdfminer.six, pypdf, pdf.js)
 - **Checks each one reads exactly your source text**, word for word and in order, and keeps every dated job line on one line so dates stay tied to the right job
 - **Catches the quiet failures:** zero-width spaces from Google Docs, unmapped fonts, missing keywords, a lone last word, a bullet list split across a page break
+- **Names eleven known traps** (vanished spaces, fake columns, dates split from the job title and more), each with its usual cause and a test PDF built from an invented resume
+- **Works without source text too:** it then checks the five parsers agree with each other
 - **Writes one self-contained HTML report** with page thumbnails, to open or send
 - Not the commercial parsers inside Workday or Greenhouse; a real application's autofill is the final word
+
+![The resume-lint HTML report for the invented example resume: one PDF fails because three parsers lost its word spaces, and the Known traps grid names the cause](resume-ats-check/docs/report.png)
 
 See [`resume-ats-check/SKILL.md`](resume-ats-check/SKILL.md). To try it on the invented resume in `resume-ats-check/example/`:
 
@@ -60,7 +64,16 @@ cd resume-ats-check/scripts && npm ci && pip3 install --user pdfminer.six pypdf 
 cd .. && scripts/resume-lint example/resume.pdf --source example/resume.txt --keywords scripts/keywords.example.txt --html
 ```
 
-It needs Poppler (`brew install poppler` or `apt install poppler-utils`). To use it as its own skill, link it into your skills directory:
+It needs Poppler (`brew install poppler` or `apt install poppler-utils`).
+
+To check your own resume, run it from anywhere with your PDF and, if you have one, a plain-text copy of the same resume (the words you meant to put in the PDF). Without the text file it still runs, and compares the parsers with each other:
+
+```bash
+~/.claude/skills/job-search/resume-ats-check/scripts/resume-lint my-resume.pdf --source my-resume.txt --html
+open resume-lint.html
+```
+
+Or ask Claude Code with `/resume-ats-check` and it runs the same checks for you. To use it as its own skill, link it into your skills directory:
 
 ```bash
 ln -s ~/.claude/skills/job-search/resume-ats-check ~/.claude/skills/resume-ats-check
