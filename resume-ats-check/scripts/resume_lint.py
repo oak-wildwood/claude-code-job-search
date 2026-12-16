@@ -201,9 +201,10 @@ def passed(r, pages=None):
 
 
 def parse_spec(spec):
-    """`kind:path` or a bare path. A bare path, or one whose prefix isn't a lowercase word,
-    is a candidate of DEFAULT_KIND, so `C:\\cv.pdf` and `cv: final.pdf` still work."""
-    m = re.match(r"([a-z]+):(.+)", spec)
+    """`kind:path` or a bare path (a `designed` candidate). An existing file always wins, and a
+    one-letter prefix is a Windows drive, so `C:\\cv.pdf` and an existing `cv:final.pdf` are paths.
+    A kind is any word before the first colon: `plain`, `Designed`, `v2`, `tailored-acme`."""
+    m = re.match(r"([^:/\\]{2,}):(.+)", spec)
     if m and not Path(spec).exists():
         return m.group(1), m.group(2)
     return DEFAULT_KIND, spec
@@ -264,8 +265,27 @@ def build_parser(prog="resume-lint"):
     return ap
 
 
+def check_args(ap, a):
+    """Refuse (exit 2) a missing input, or an output path that would overwrite an input.
+    `--json a.pdf b.pdf` reads a.pdf as the JSON path, so outputs must end in .json / .html."""
+    inputs = [a.source] + [parse_spec(s)[1] for s in a.pdfs]
+    for p in inputs:
+        if not Path(p).is_file():
+            ap.error(f"no such file: {p}")
+    resolved = {Path(p).resolve() for p in inputs}
+    for flag, path, ext in (("--json", a.json, ".json"), ("--html", a.html, ".html")):
+        if path is None:
+            continue
+        if not path.lower().endswith(ext):
+            ap.error(f"{flag} path must end in {ext} (got {path}); put PDFs before {flag}, or give it a path")
+        if Path(path).resolve() in resolved:
+            ap.error(f"{flag} would overwrite an input: {path}")
+
+
 def main(argv=None, prog="resume-lint"):
-    a = build_parser(prog).parse_args(argv)
+    ap = build_parser(prog)
+    a = ap.parse_args(argv)
+    check_args(ap, a)
     kw_file = a.keywords or (HERE / "keywords.txt" if (HERE / "keywords.txt").exists() else None)
     report = lint(a.pdfs, Path(a.source).read_text(encoding="utf-8-sig"), ref_name=a.source,
                   label=a.label, pages=a.pages, keywords=load_keywords(kw_file))

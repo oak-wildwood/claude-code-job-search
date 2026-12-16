@@ -1,7 +1,7 @@
 """Tests for the resume-lint command: python3 -m unittest test_resume_lint (in scripts/).
 The end-to-end tests run on example/ and are skipped when Poppler or pdf.js isn't installed."""
 import io, json, shutil, tempfile, unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import report
@@ -21,6 +21,10 @@ class Specs(unittest.TestCase):
         self.assertEqual(parse_spec("plain:out/plain.pdf"), ("plain", "out/plain.pdf"))
         self.assertEqual(parse_spec("tailored:a.pdf"), ("tailored", "a.pdf"))
 
+    def test_any_word_is_a_kind(self):
+        for kind in ["Designed", "v2", "tailored-acme"]:
+            self.assertEqual(parse_spec(f"{kind}:x.pdf"), (kind, "x.pdf"))
+
     def test_paths_that_only_look_like_kinds(self):
         self.assertEqual(parse_spec("C:\\cv.pdf"), ("designed", "C:\\cv.pdf"))  # uppercase drive letter
         with tempfile.TemporaryDirectory() as d:
@@ -38,6 +42,39 @@ class Args(unittest.TestCase):
 
     def test_verify_ref_is_source(self):
         self.assertEqual(translate(["--ref", "a.txt", "--ref=b.txt", "--refx"]), ["--source", "a.txt", "--source=b.txt", "--refx"])
+
+
+class Refusals(unittest.TestCase):
+    """Usage errors exit 2 before anything is read or written."""
+
+    def refuse(self, *argv):
+        with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as cm:
+            main(list(argv))
+        self.assertEqual(cm.exception.code, 2)
+        return err.getvalue()
+
+    def test_json_swallowing_a_pdf_is_refused_and_the_pdf_kept(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b, src = Path(d, "a.pdf"), Path(d, "b.pdf"), Path(d, "s.txt")
+            for f in (a, b, src):
+                f.write_text("x")
+            self.assertIn("must end in .json", self.refuse("--source", str(src), "--json", str(a), str(b)))
+            self.assertIn("must end in .html", self.refuse("--source", str(src), "--html", str(a), str(b)))
+            self.assertEqual(a.read_text(), "x")
+
+    def test_output_onto_an_input_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            pdf, src = Path(d, "a.pdf"), Path(d, "s.json")
+            pdf.write_text("x")
+            src.write_text("x")
+            self.assertIn("overwrite an input", self.refuse(str(pdf), "--source", str(src), "--json", str(src)))
+
+    def test_missing_files_are_usage_errors(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d, "s.txt")
+            src.write_text("x")
+            self.assertIn("no such file", self.refuse(f"{d}/nope.pdf", "--source", str(src)))
+            self.assertIn("no such file", self.refuse(str(src), "--source", f"{d}/nope.txt"))
 
 
 def result(pages=2, fonts_ok=True, layout=(), **ex):
