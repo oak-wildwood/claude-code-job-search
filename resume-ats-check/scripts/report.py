@@ -93,6 +93,22 @@ def file_checks(r):
         f'<span class="k">{E(k)}</span><span class="v">{E(v)}</span></li>' for k, ok, v in rows)
 
 
+def traps_block(r):
+    """Known traps: each one broke a real resume build. Found ones fail the PDF."""
+    ts = r.get("traps")
+    if not ts:
+        return ""
+    found = sum(t["status"] == "found" for t in ts)
+    items = "".join(
+        f'<li class="{t["status"]}"><span class="dot" aria-hidden="true"></span><span>{E(t["name"])}'
+        f'<span class="vh"> ({t["status"]})</span></span>'
+        f'<small>{E("; ".join(t["evidence"]) if t["evidence"] else "needs --source" if t["status"] == "skipped" else t["cause"])}</small></li>'
+        for t in ts)
+    note = "none found here" if not found else f"{found} found"
+    return (f'<div class="sectionhead"><h3>Known traps</h3><span class="aside">Each one broke a real resume build; {note}</span></div>'
+            f'<ul class="traps">{items}</ul>')
+
+
 def agreement_block(r):
     """Percent of words each pair of parsers reads in the same order (no-source mode)."""
     ag = r.get("agreement")
@@ -155,7 +171,8 @@ def variant_section(rep, n=1):
       {diffs_block(d)}
     </div>
     <figure class="pages">{thumb(d['file'], 1)}{thumb(d['file'], 2)}<figcaption>{E(Path(d['file']).name)}</figcaption></figure>
-  </div>""" for d in shown)
+  </div>
+  {traps_block(d)}""" for d in shown)
     plain_note = ""
     if plain and not plain[0]["passed"]:
         plain_note = ('<p class="aside">The plain PDF is a baseline for comparison. Its findings '
@@ -273,6 +290,16 @@ details {{ border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px;
 summary {{ cursor: pointer; font-weight: 500; }}
 summary:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
 .diff {{ font: 400 12px/1.5 var(--mono); margin-top: 8px; min-width: 480px; }}
+.sectionhead {{ display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; margin-bottom: 10px; }}
+.sectionhead h3 {{ margin: 0; }}
+.traps {{ list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }}
+.traps li {{ display: grid; grid-template-columns: 10px minmax(0, 1fr); align-content: start; column-gap: 10px; background: var(--raise); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; font-size: 13.5px; }}
+.traps .dot {{ width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; grid-row: span 2; background: var(--mute); }}
+.traps .clear .dot {{ background: var(--ok); }}
+.traps .found .dot {{ background: var(--bad); }}
+.traps .found {{ border-color: var(--bad); }}
+.traps small {{ font: 400 11.5px/1.4 var(--mono); color: var(--mute); overflow-wrap: anywhere; }}
+.vh {{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }}
 .agree {{ font: 400 12px var(--mono); background: var(--raise); border: 1px solid var(--line); margin-bottom: 8px; }}
 .agree th, .agree td {{ padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: center; font-variant-numeric: tabular-nums; }}
 .agree th {{ font-weight: 500; }}
@@ -305,6 +332,7 @@ footer code {{ font-family: var(--mono); font-size: 12px; }}
     <dt>Job lines</dt><dd>Every source line that has a date (a job's title, place and dates) comes out of the parser as one line. Parsers tie dates to a job by line, so a date that drifts onto its own line can be credited to the wrong job.</dd>
     <dt>Keywords</dt><dd>Each keyword in the list appears as a whole word. Catches words that were split, merged or lost.</dd>
     <dt>Hidden chars</dt><dd>No zero-width spaces, byte-order marks, private-use glyphs or unmapped glyphs. Google Docs exports add zero-width spaces after bullets.</dd>
+    <dt>Known traps</dt><dd>Named checks for the ways real resume builds have broken a parser's reading, each with its usual cause. A trap found fails the PDF. Some need the source text and are skipped without it.</dd>
     <dt>File checks</dt><dd>Page count, fonts embedded with text maps (so text can be copied), tagging, clickable links, no lone last words, and no bullet list split across a page break.</dd>
   </dl>
   <p>The source text is the reference; without one, the parsers are checked against each other, which can't catch a mistake they all make. A plain PDF, when included, is a baseline for comparison and never fails the run. These are the text extractors resume parsers are built on, not the commercial parsers inside Workday or Greenhouse; a real application's autofill is the final word. Checked by <code>resume-lint</code>, from the <code>resume-ats-check</code> skill.</p>

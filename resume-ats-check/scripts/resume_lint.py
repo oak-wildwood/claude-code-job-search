@@ -19,6 +19,8 @@ is `designed`. Exit 0 if every candidate passes, 1 if any fails, 2 on a usage er
 import argparse, datetime, difflib, json, logging, re, subprocess, sys
 from pathlib import Path
 
+import traps
+
 HERE = Path(__file__).resolve().parent
 CHECKER = HERE / "check_layout.py"
 JUNK = re.compile(r"[​-‍﻿⁠-�]|\(cid:\d+\)")
@@ -199,6 +201,10 @@ def check_pdf(pdf, ref_tokens, ref_text, keywords=(), pages=None):
         r["layout"].insert(0, "NO TEXT: no parser read any words")
     if ref_text:  # split lists are found from the source's bullets
         r["layout"] += [i for i in split_lists(pdf, r["pages"], ref_text) if not any("LIST SPLIT" in l for l in r["layout"])]
+    r["traps"] = traps.check(traps.Context(
+        pdf=str(pdf), ref=ref_tokens, ref_text=ref_text, readings=dict(read), tokens=tokens,
+        texts={n: t for n, _, t, err in texts if err is None}, result=r,
+        status={e["name"]: e["status"] for e in r["extractors"]}))
     return r
 
 
@@ -239,7 +245,8 @@ def passed(r, pages=None):
     ex_ok = all(e["status"] in ("exact", "case") and not e["junk"] and not e["keywords_missing"]
                 and not e.get("lines_broken")
                 for e in r["extractors"])
-    return ex_ok and pages in (None, r["pages"]) and all(f["ok"] for f in r["fonts"]) and not r["layout"]
+    traps_ok = not any(t["status"] == "found" for t in r.get("traps", []))
+    return ex_ok and traps_ok and pages in (None, r["pages"]) and all(f["ok"] for f in r["fonts"]) and not r["layout"]
 
 
 def parse_spec(spec):
@@ -294,6 +301,9 @@ def print_summary(report, out=None):
             low = [f"{names[i]} / {names[j]} {ag[i][j]}%" for i in range(len(names))
                    for j in range(i + 1, len(names)) if ag[i][j] < 100]
             print("   parsers disagree: " + ", ".join(low) if low else "   all parsers read the same words", file=out)
+        found = [t for t in r.get("traps", []) if t["status"] == "found"]
+        for t in found:
+            print(f"   trap: {t['name']} ({t['cause']}): {'; '.join(t['evidence'])}", file=out)
         print(f"   pages {r['pages']}, fonts ok {all(f['ok'] for f in r['fonts'])}, "
               f"tagged {r['tagged']}, layout {r['layout'] or 'clean'}", file=out)
 

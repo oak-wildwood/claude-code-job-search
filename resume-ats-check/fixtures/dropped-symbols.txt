@@ -1,0 +1,16 @@
+Jordan Example
+Senior Software Engineer · Springfield, OR · jordan@example.com · example.com
+Summary
+Full-stack engineer with ten years building web products in TypeScript, React and Node.js, from first prototype to steady operations.
+Experience
+Senior Software Engineer · Acme Widgets · 2021 to 2025
+* Led the rebuild of the ordering app in React and TypeScript, cutting page load time in half.
+* Designed a GraphQL gateway in Node.js over five PostgreSQL services.
+* Moved deploys from VMs → Docker on AWS and set up alerts that caught regressions before customers did.
+Software Engineer · Globex Labs · 2016 to 2021
+* Built internal tools in Python and JavaScript used by three hundred support staff every day.
+* Ported a billing service from C# on .NET Framework to .NET 6 with no downtime.
+Education
+B.S. Computer Science · State University · 2015
+Skills
+TypeScript, JavaScript, React, Node.js, Python, PostgreSQL, AWS, Docker, GraphQL, C#, .NET
