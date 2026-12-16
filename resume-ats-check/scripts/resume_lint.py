@@ -8,8 +8,10 @@ with Unicode maps, page count, keywords, tagging, and the layout
 checker (one-word last lines, split lists).
 
 Usage:
-  resume-lint resume.pdf --source doc.txt [--pages 2] [--keywords keywords.txt] \
+  resume-lint resume.pdf [--source doc.txt] [--pages 2] [--keywords keywords.txt] \
               [--label Fullstack] [--json [out.json]] [--html [out.html]]
+Without --source, the parsers are compared with each other: each must read the same words
+as the rest, and the source-only checks (job lines, split lists) are skipped.
 A PDF is a path, or `kind:path`. `plain:` marks a baseline (e.g. the Google Docs export):
 reported, but it doesn't affect the exit code. Any other kind is a candidate; a bare path
 is `designed`. Exit 0 if every candidate passes, 1 if any fails, 2 on a usage error.
@@ -118,15 +120,49 @@ def compare(ref, got):
     return "differs", diffs
 
 
+def agreement(a, b):
+    """Percent of words two parsers read in the same order (case ignored). 100 only when
+    they read the same words; anything short of that rounds down to at most 99."""
+    a, b = [t.lower() for t in a], [t.lower() for t in b]
+    if a == b:
+        return 100
+    if not a or not b:
+        return 0
+    same = sum(m.size for m in difflib.SequenceMatcher(a=a, b=b, autojunk=False).get_matching_blocks())
+    return min(99, int(200 * same / (len(a) + len(b))))
+
+
+def consensus(streams):
+    """With no source text, the reference is the word stream most parsers agree on (case
+    ignored), ties going to the earliest parser. Returns (tokens, names of the parsers that read it)."""
+    groups = {}
+    for name, toks in streams:
+        groups.setdefault(tuple(t.lower() for t in toks), []).append((name, toks))
+    best = max(groups.values(), key=len)  # max keeps the first of equal-size groups
+    return best[0][1], [n for n, _ in best]
+
+
 def check_pdf(pdf, ref_tokens, ref_text, keywords=(), pages=None):
-    """Every check on one PDF. `pages` is the required page count (None accepts any)."""
+    """Every check on one PDF. `pages` is the required page count (None accepts any).
+    With ref_tokens None (no source text) the parsers are compared with each other: each is
+    held to the consensus, and checks that need the source (job lines, split lists) are skipped."""
     r = {"file": str(pdf), "extractors": []}
-    dated = dated_lines(ref_text)
+    dated = dated_lines(ref_text) if ref_text else []
+    texts = []
     for name, desc, fn in EXTRACTORS:
         try:
-            text = fn(pdf)
+            texts.append((name, desc, fn(pdf), None))
         except Exception as e:  # an extractor crashing is itself a finding
-            r["extractors"].append({"name": name, "desc": desc, "status": "error", "error": str(e)[:200],
+            texts.append((name, desc, None, str(e)[:200]))
+    read = [(n, tokens(t)) for n, _, t, err in texts if err is None]
+    if ref_tokens is None:
+        ref_tokens, agreed = consensus(read) if read else ([], [])
+        r["consensus"] = {"parsers": agreed, "words": len(ref_tokens)}
+        r["agreement"] = {"parsers": [n for n, _ in read],
+                          "percent": [[agreement(a, b) for _, b in read] for _, a in read]}
+    for name, desc, text, err in texts:
+        if err is not None:
+            r["extractors"].append({"name": name, "desc": desc, "status": "error", "error": err,
                                     "junk": [], "keywords_missing": []})
             continue
         status, diffs = compare(ref_tokens, tokens(text))
@@ -156,7 +192,8 @@ def check_pdf(pdf, ref_tokens, ref_text, keywords=(), pages=None):
         r["layout"] = [f"LAYOUT CHECK FAILED: {(lay.stderr.strip().splitlines() or ['no output'])[-1][:200]}"]
     else:
         r["layout"] = [l.strip() for l in lay.stdout.splitlines()[1:] if l.strip()]
-    r["layout"] += [i for i in split_lists(pdf, r["pages"], ref_text) if not any("LIST SPLIT" in l for l in r["layout"])]
+    if ref_text:  # split lists are found from the source's bullets
+        r["layout"] += [i for i in split_lists(pdf, r["pages"], ref_text) if not any("LIST SPLIT" in l for l in r["layout"])]
     return r
 
 
@@ -218,12 +255,12 @@ def load_keywords(path):
 
 
 def lint(specs, ref_text, ref_name="", label="", pages=None, keywords=()):
-    """Check each `kind:path` spec against the source text and return the report dict
-    (the JSON that --json writes and report.py renders)."""
-    ref_tokens = tokens(ref_text)
-    report = {"tool": "resume-lint", "version": __version__, "pages_required": pages, "keywords_total": len(keywords),
+    """Check each `kind:path` spec against the source text (or, with ref_text None, the parsers
+    against each other) and return the report dict (the JSON that --json writes and report.py renders)."""
+    ref_tokens = tokens(ref_text) if ref_text is not None else None
+    report = {"tool": "resume-lint", "version": __version__, "mode": "source" if ref_text is not None else "parsers", "pages_required": pages, "keywords_total": len(keywords),
               "generated": datetime.datetime.now().isoformat(timespec="minutes"),
-              "label": label, "ref": ref_name, "ref_words": len(ref_tokens), "pdfs": []}
+              "label": label, "ref": ref_name, "ref_words": len(ref_tokens) if ref_tokens is not None else None, "pdfs": []}
     for spec in specs:
         kind, path = parse_spec(spec)
         r = check_pdf(path, ref_tokens, ref_text, keywords, pages)
@@ -247,6 +284,11 @@ def print_summary(report, out=None):
             extra += f"  missing {e['keywords_missing']}" if e.get("keywords_missing") else ""
             extra += f"  dated lines {e['lines_intact']}/{e['lines_total']}" if e.get("lines_broken") else ""
             print(f"   {e['name']:<26} {e['status']}{extra}", file=out)
+        if "agreement" in r:
+            ag, names = r["agreement"]["percent"], r["agreement"]["parsers"]
+            low = [f"{names[i]} / {names[j]} {ag[i][j]}%" for i in range(len(names))
+                   for j in range(i + 1, len(names)) if ag[i][j] < 100]
+            print("   parsers disagree: " + ", ".join(low) if low else "   all parsers read the same words", file=out)
         print(f"   pages {r['pages']}, fonts ok {all(f['ok'] for f in r['fonts'])}, "
               f"tagged {r['tagged']}, layout {r['layout'] or 'clean'}", file=out)
 
@@ -255,7 +297,8 @@ def build_parser(prog="resume-lint"):
     ap = argparse.ArgumentParser(prog=prog, description="Check that resume PDFs read as their source text in "
                                  "the text extractors resume parsers are built on.")
     ap.add_argument("pdfs", nargs="+", metavar="PDF", help="a PDF path, or kind:path (plain: is a baseline that never fails the run)")
-    ap.add_argument("--source", required=True, metavar="TXT", help="plain text the PDFs should say (never the PDF's own text)")
+    ap.add_argument("--source", metavar="TXT", help="plain text the PDFs should say (never the PDF's own text). "
+                    "Without it the parsers are compared with each other, and job-line and split-list checks are skipped")
     ap.add_argument("--pages", type=int, metavar="N", help="required page count (default: any)")
     ap.add_argument("--keywords", metavar="FILE", help="keyword file (default: keywords.txt next to this script, if it exists)")
     ap.add_argument("--label", default="", help="section heading in the report (default: the PDF's name)")
@@ -268,7 +311,7 @@ def build_parser(prog="resume-lint"):
 def check_args(ap, a):
     """Refuse (exit 2) a missing input, or an output path that would overwrite an input.
     `--json a.pdf b.pdf` reads a.pdf as the JSON path, so outputs must end in .json / .html."""
-    inputs = [a.source] + [parse_spec(s)[1] for s in a.pdfs]
+    inputs = ([a.source] if a.source else []) + [parse_spec(s)[1] for s in a.pdfs]
     for p in inputs:
         if not Path(p).is_file():
             ap.error(f"no such file: {p}")
@@ -287,7 +330,8 @@ def main(argv=None, prog="resume-lint"):
     a = ap.parse_args(argv)
     check_args(ap, a)
     kw_file = a.keywords or (HERE / "keywords.txt" if (HERE / "keywords.txt").exists() else None)
-    report = lint(a.pdfs, Path(a.source).read_text(encoding="utf-8-sig"), ref_name=a.source,
+    ref_text = Path(a.source).read_text(encoding="utf-8-sig") if a.source else None
+    report = lint(a.pdfs, ref_text, ref_name=a.source or "",
                   label=a.label, pages=a.pages, keywords=load_keywords(kw_file))
     print_summary(report)
     if a.json:

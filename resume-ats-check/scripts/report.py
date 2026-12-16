@@ -26,16 +26,21 @@ def thumb(pdf_path, page):
     return f'<img src="data:image/png;base64,{data}" alt="Page {page}" loading="lazy">'
 
 
-def checks(e, kw_total):
-    """The checks behind one parser's verdict: [(label, ok, text)]."""
+def checks(e, kw_total, nosource=False):
+    """The checks behind one parser's verdict: [(label, ok, text)]. With no source text the
+    words are held to what most parsers read, and job lines can't be checked."""
     words_ok = e["status"] in ("exact", "case")
-    words = ("every word, in order" if e["status"] == "exact" else "every word, in order (case ignored)") \
-        if words_ok else f'{e["diff_count"]} difference{"s" * (e["diff_count"] != 1)}'
+    diffs = f'{e.get("diff_count", 0)} difference{"s" * (e.get("diff_count") != 1)}'
+    if nosource:
+        words = "same words as the others" if words_ok else diffs + " from the others"
+    else:
+        words = ("every word, in order" if e["status"] == "exact" else "every word, in order (case ignored)") \
+            if words_ok else diffs
     lt, li = e.get("lines_total", 0), e.get("lines_intact", 0)
     kw_found = kw_total - len(e.get("keywords_missing", []))
     rows = [
         ("Words", words_ok, words),
-        ("Job lines", li == lt, f"{li}/{lt} kept whole" if lt else "none in source"),
+        ("Job lines", li == lt, "needs --source" if nosource else f"{li}/{lt} kept whole" if lt else "none in source"),
         ("Keywords", not e.get("keywords_missing"), f"{kw_found}/{kw_total}" + (
             " · missing " + ", ".join(e["keywords_missing"]) if e.get("keywords_missing") else "")),
         ("Hidden chars", not e.get("junk"), ", ".join(e["junk"]) if e.get("junk") else "none"),
@@ -46,22 +51,22 @@ def checks(e, kw_total):
 CHECK_HEADS = ["Words", "Job lines", "Keywords", "Hidden chars"]
 
 
-def check_row(e, kw_total):
+def check_row(e, kw_total, nosource=False):
     """One PDF: a parser per row, one column per check, verdict last."""
     if e["status"] == "error":
         return (f'<td colspan="{len(CHECK_HEADS)}" class="bad">{E(e.get("error", ""))}</td>'
                 '<td><span class="pill bad">Crashed</span></td>')
-    rows = checks(e, kw_total)
+    rows = checks(e, kw_total, nosource)
     ok = all(r[1] for r in rows)
     cells = "".join(f'<td class="c {"" if g else "bad"}">{E(v)}</td>' for _, g, v in rows)
     return cells + f'<td class="r"><span class="pill {"ok" if ok else "bad"}">{"Pass" if ok else "Fail"}</span></td>'
 
 
-def status_cell(e, kw_total):
+def status_cell(e, kw_total, nosource=False):
     """One parser's verdict in a comparison column, broken into the checks behind it."""
     if e["status"] == "error":
         return f'<td class="bad"><span class="pill bad">Crashed</span><small>{E(e.get("error", ""))}</small></td>'
-    rows = checks(e, kw_total)
+    rows = checks(e, kw_total, nosource)
     ok = all(r[1] for r in rows)
     items = "".join(f'<li class="{"ok" if g else "bad"}"><span class="k">{E(k)}</span><span>{E(v)}</span></li>'
                     for k, g, v in rows)
@@ -78,7 +83,7 @@ def file_checks(r):
          f'{len(r["fonts"])} fonts' + ("" if fonts_ok else ": " + ", ".join(f["name"] for f in r["fonts"] if not f["ok"]))),
         ("Tagged PDF (accessibility structure)", r["tagged"], "yes" if r["tagged"] else "no"),
         ("Clickable links", len(r.get("links", [])) >= 3, ", ".join(l.replace("https://", "") for l in r.get("links", [])) or "none"),
-        ("Layout: no lone last words, no split lists", not r["layout"],
+        ("Layout: no lone last words" + (" (split lists need --source)" if "agreement" in r else ", no split lists"), not r["layout"],
          "clean" if not r["layout"] else "; ".join(r["layout"])),
     ]
     return "".join(
@@ -86,15 +91,32 @@ def file_checks(r):
         f'<span class="k">{E(k)}</span><span class="v">{E(v)}</span></li>' for k, ok, v in rows)
 
 
+def agreement_block(r):
+    """Percent of words each pair of parsers reads in the same order (no-source mode)."""
+    ag = r.get("agreement")
+    if not ag:
+        return ""
+    names = ag["parsers"]
+    head = "".join(f'<th scope="col">{E(n)}</th>' for n in names)
+    rows = "".join(
+        f'<tr><th scope="row">{E(a)}</th>' + "".join(
+            '<td class="d">—</td>' if i == j else f'<td class="{"ok" if v == 100 else "bad"}">{v}</td>'
+            for j, v in enumerate(ag["percent"][i])) + "</tr>" for i, a in enumerate(names))
+    return (f'<h3>Do the parsers agree with each other?</h3><div class="scroll"><table class="agree">'
+            f'<thead><tr><th></th>{head}</tr></thead><tbody>{rows}</tbody></table></div>'
+            '<p class="aside">% of words in the same order, case ignored.</p>')
+
+
 def diffs_block(r):
     out = []
+    source_head = "Most parsers read" if "agreement" in r else "Source says"
     for e in r["extractors"]:
         if e.get("diffs"):
             items = "".join(
                 f'<tr><td>{E(d["op"])}</td><td>{E(d["doc"]) or "—"}</td><td>{E(d["pdf"]) or "—"}</td></tr>'
                 for d in e["diffs"])
             out.append(f'<details><summary>{E(e["name"])}: {e["diff_count"]} difference(s)</summary>'
-                       f'<div class="scroll"><table class="diff"><thead><tr><th>Change</th><th>Source says</th>'
+                       f'<div class="scroll"><table class="diff"><thead><tr><th>Change</th><th>{source_head}</th>'
                        f'<th>Parser read</th></tr></thead><tbody>{items}</tbody></table></div></details>')
     return "".join(out)
 
@@ -105,9 +127,10 @@ def variant_section(rep, n=1):
     cols = designed + plain
     shown = designed or plain  # file checks, diffs and thumbnails for each candidate
     kw = rep.get("keywords_total", 0)
+    nosource = rep.get("mode") == "parsers"
     if len(cols) == 1:  # one PDF: checks as columns, so the table fills its width evenly
         heads = "".join(f'<th scope="col" class="c">{h}</th>' for h in CHECK_HEADS) + '<th scope="col" class="r">Result</th>'
-        body = "".join(f'<tr><th scope="row">{E(e["name"])}<small>{E(e["desc"])}</small></th>{check_row(e, kw)}</tr>'
+        body = "".join(f'<tr><th scope="row">{E(e["name"])}<small>{E(e["desc"])}</small></th>{check_row(e, kw, nosource)}</tr>'
                        for e in cols[0]["extractors"])
         table_cls = "grid single"
     else:
@@ -116,7 +139,7 @@ def variant_section(rep, n=1):
             f'<small>{E(Path(p["file"]).name)}</small></th>' for p in cols)
         body = ""
         for i, e in enumerate(cols[0]["extractors"]):
-            cells = "".join(status_cell(p["extractors"][i], kw) for p in cols)
+            cells = "".join(status_cell(p["extractors"][i], kw, nosource) for p in cols)
             body += f'<tr><th scope="row">{E(e["name"])}<small>{E(e["desc"])}</small></th>{cells}</tr>'
         table_cls = "grid"
     verdict_ok = all(p["passed"] for p in designed)
@@ -126,6 +149,7 @@ def variant_section(rep, n=1):
     <div>
       <h3>File checks{f": {E(Path(d['file']).name)}" if len(shown) > 1 else ""}</h3>
       <ul class="checks">{file_checks(d)}</ul>
+      {agreement_block(d)}
       {diffs_block(d)}
     </div>
     <figure class="pages">{thumb(d['file'], 1)}{thumb(d['file'], 2)}<figcaption>{E(Path(d['file']).name)}</figcaption></figure>
@@ -139,8 +163,10 @@ def variant_section(rep, n=1):
   <header class="vhead">
     <div>
       <p class="eyebrow">{E(label)}</p>
-      <h2>{'Every parser read the PDF exactly as the source text' if verdict_ok else 'The PDF needs attention'}</h2>
-      <p class="sub">Compared word by word against the source text: {rep['ref_words']} words, in order.</p>
+      <h2>{('Every parser read the same words' if nosource else 'Every parser read the PDF exactly as the source text')
+           if verdict_ok else 'The PDF needs attention'}</h2>
+      <p class="sub">{'No source text: the parsers are compared with each other, word by word. Add --source to check job lines and split lists.'
+                      if nosource else f"Compared word by word against the source text: {rep['ref_words']} words, in order."}</p>
     </div>
     <span class="verdict {'ok' if verdict_ok else 'bad'}">{'Pass' if verdict_ok else 'Fail'}</span>
   </header>
@@ -245,6 +271,13 @@ details {{ border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px;
 summary {{ cursor: pointer; font-weight: 500; }}
 summary:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
 .diff {{ font: 400 12px/1.5 var(--mono); margin-top: 8px; min-width: 480px; }}
+.agree {{ font: 400 12px var(--mono); background: var(--raise); border: 1px solid var(--line); margin-bottom: 8px; }}
+.agree th, .agree td {{ padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: center; font-variant-numeric: tabular-nums; }}
+.agree th {{ font-weight: 500; }}
+.agree tbody th {{ text-align: left; }}
+.agree td.ok {{ background: var(--ok-bg); color: var(--ok); }}
+.agree td.bad {{ background: var(--bad-bg); color: var(--bad); }}
+.agree td.d {{ color: var(--mute); }}
 .diff th, .diff td {{ text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }}
 footer {{ color: var(--mute); font-size: 13px; padding-block: 0 48px; }}
 footer h3 {{ color: var(--fg); margin-top: 8px; }}
@@ -258,7 +291,7 @@ footer code {{ font-family: var(--mono); font-size: 12px; }}
   <div>
     <p class="eyebrow" style="color: var(--gold)">ATS parser check</p>
     <h1>Resume Lint</h1>
-    <p>Each PDF is read by {parsers} text extractors, the libraries resume-screening software is built on. The words each one reads come out the same, in the same order, as the source text.</p>
+    <p>Each PDF is read by {parsers} text extractors, the libraries resume-screening software is built on. The words each one reads come out the same, in the same order, as the source text, or, with no source text, as the other parsers.</p>
   </div>
   <div class="meta"><span class="verdict {'ok' if all_ok else 'bad'}">{'All PDFs pass' if all_ok else 'Some PDFs fail'}</span><span>Generated {E(generated)}</span>{version}</div>
 </div></div>
@@ -266,13 +299,13 @@ footer code {{ font-family: var(--mono); font-size: 12px; }}
 <footer class="wrap">
   <h3>What each check means</h3>
   <dl class="defs">
-    <dt>Words</dt><dd>The parser's text matches your source text word for word, in order. A mismatch means scrambled columns, dropped spaces or missing text.</dd>
+    <dt>Words</dt><dd>The parser's text matches your source text word for word, in order. With no source text, it matches what most of the parsers read. A mismatch means scrambled columns, dropped spaces or missing text.</dd>
     <dt>Job lines</dt><dd>Every source line that has a date (a job's title, place and dates) comes out of the parser as one line. Parsers tie dates to a job by line, so a date that drifts onto its own line can be credited to the wrong job.</dd>
     <dt>Keywords</dt><dd>Each keyword in the list appears as a whole word. Catches words that were split, merged or lost.</dd>
     <dt>Hidden chars</dt><dd>No zero-width spaces, byte-order marks, private-use glyphs or unmapped glyphs. Google Docs exports add zero-width spaces after bullets.</dd>
     <dt>File checks</dt><dd>Page count, fonts embedded with text maps (so text can be copied), tagging, clickable links, no lone last words, and no bullet list split across a page break.</dd>
   </dl>
-  <p>The source text is the reference. A plain PDF, when included, is a baseline for comparison and never fails the run. These are the text extractors resume parsers are built on, not the commercial parsers inside Workday or Greenhouse; a real application's autofill is the final word. Checked by <code>resume-lint</code>, from the <code>resume-ats-check</code> skill.</p>
+  <p>The source text is the reference; without one, the parsers are checked against each other, which can't catch a mistake they all make. A plain PDF, when included, is a baseline for comparison and never fails the run. These are the text extractors resume parsers are built on, not the commercial parsers inside Workday or Greenhouse; a real application's autofill is the final word. Checked by <code>resume-lint</code>, from the <code>resume-ats-check</code> skill.</p>
 </footer>
 """
     return page
