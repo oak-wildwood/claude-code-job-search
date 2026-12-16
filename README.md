@@ -64,18 +64,17 @@ cd resume-lint/scripts && npm ci && pip3 install --user pdfminer.six pypdf pikep
 cd .. && scripts/resume-lint example/resume.pdf --source example/resume.txt --keywords scripts/keywords.example.txt --html
 ```
 
-It needs Poppler (`brew install poppler` or `apt install poppler-utils`). These steps are for macOS and Linux; on Windows, run them inside [WSL](https://learn.microsoft.com/windows/wsl/install), where they work as written.
+It needs Poppler (`brew install poppler` or `apt install poppler-utils`).
 
 To check your own resume, run it from anywhere with your PDF and, if you have one, a plain-text copy of the same resume (the words you meant to put in the PDF). Without the text file it still runs, and compares the parsers with each other. If your resume is a Google Doc, use **File → Download → Plain text (.txt)** for the source and **File → Download → PDF** for the PDF, and download both again after each edit. Expect the Docs PDF to fail on zero-width spaces: Docs adds them after bullets, and they're real junk in the PDF, not a false alarm. A Markdown or Word resume saved as plain text works the same way.
 
-Put the command on your PATH once, so `resume-lint` works from any folder (the script finds its own files through the link):
+Put the command on your PATH once, so `resume-lint` works from any folder: link `resume-lint/scripts/resume-lint` into any directory on your PATH (the script finds its own files through the link). For example:
 
 ```bash
-mkdir -p ~/.local/bin
 ln -s ~/.claude/skills/job-search/resume-lint/scripts/resume-lint ~/.local/bin/resume-lint
 ```
 
-If `resume-lint` then says "command not found", `~/.local/bin` isn't on your PATH yet: add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` or `~/.bashrc` and open a new terminal. Then:
+Then:
 
 ```bash
 resume-lint my-resume.pdf --source my-resume.txt --html
