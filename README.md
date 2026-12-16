@@ -64,7 +64,16 @@ cd resume-ats-check/scripts && npm ci && pip3 install --user pdfminer.six pypdf 
 cd .. && scripts/resume-lint example/resume.pdf --source example/resume.txt --keywords scripts/keywords.example.txt --html
 ```
 
-It needs Poppler (`brew install poppler` or `apt install poppler-utils`). To use it as its own skill, link it into your skills directory:
+It needs Poppler (`brew install poppler` or `apt install poppler-utils`).
+
+To check your own resume, run it from anywhere with your PDF and, if you have one, a plain-text copy of the same resume (the words you meant to put in the PDF). Without the text file it still runs, and compares the parsers with each other:
+
+```bash
+~/.claude/skills/job-search/resume-ats-check/scripts/resume-lint my-resume.pdf --source my-resume.txt --html
+open resume-lint.html
+```
+
+Or ask Claude Code with `/resume-ats-check` and it runs the same checks for you. To use it as its own skill, link it into your skills directory:
 
 ```bash
 ln -s ~/.claude/skills/job-search/resume-ats-check ~/.claude/skills/resume-ats-check
