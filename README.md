@@ -64,7 +64,7 @@ cd resume-lint/scripts && npm ci && pip3 install --user pdfminer.six pypdf pikep
 cd .. && scripts/resume-lint example/resume.pdf --source example/resume.txt --keywords scripts/keywords.example.txt --html
 ```
 
-It needs Poppler (`brew install poppler` or `apt install poppler-utils`).
+It needs Poppler (`brew install poppler` or `apt install poppler-utils`). These steps are for macOS and Linux; on Windows, run them inside [WSL](https://learn.microsoft.com/windows/wsl/install), where they work as written.
 
 To check your own resume, run it from anywhere with your PDF and, if you have one, a plain-text copy of the same resume (the words you meant to put in the PDF). Without the text file it still runs, and compares the parsers with each other. If your resume is a Google Doc, use **File → Download → Plain text (.txt)** for the source and **File → Download → PDF** for the PDF, and download both again after each edit. Expect the Docs PDF to fail on zero-width spaces: Docs adds them after bullets, and they're real junk in the PDF, not a false alarm. A Markdown or Word resume saved as plain text works the same way.
 
