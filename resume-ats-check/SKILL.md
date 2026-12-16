@@ -60,7 +60,8 @@ $S/resume-lint example/resume.pdf --source example/resume.txt --keywords $S/keyw
 
 Leave out `--source` when there's no source to compare against (say, a PDF from someone else).
 The parsers are then compared with each other: each must read the same words, in the same
-order, as most of the others, and the JSON and report add a grid of how much each pair agrees
+order, as more than half of them (with no majority reading, none passes), and a PDF no parser
+reads any words from fails. The JSON and report add a grid of how much each pair agrees
 (% of words in the same order). Job lines and split lists need the source, so they're skipped
 and the report says so. This can't catch a mistake every parser makes, such as a word missing
 from the PDF itself, so prefer a source when there is one.

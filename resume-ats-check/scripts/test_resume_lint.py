@@ -142,16 +142,46 @@ class NoSource(unittest.TestCase):
         streams = [("A", "x y".split()), ("B", "X Y".split()), ("C", "y x".split())]
         self.assertEqual(consensus(streams), (["x", "y"], ["A", "B"]))
 
-    def test_consensus_tie_goes_to_the_earliest_parser(self):
-        self.assertEqual(consensus([("A", ["a"]), ("B", ["b"])]), (["a"], ["A"]))
+    def test_no_majority_means_no_consensus(self):
+        self.assertEqual(consensus([("A", ["a"]), ("B", ["b"])]), (None, []))
+        two_two_one = [("A", ["a"]), ("B", ["a"]), ("C", ["b"]), ("D", ["b"]), ("E", ["c"])]
+        self.assertEqual(consensus(two_two_one), (None, []))
+        self.assertEqual(consensus([]), (None, []))
 
-    def test_without_source_job_lines_are_not_held(self):
+    def test_source_is_optional(self):
         a = build_parser().parse_args(["r.pdf"])
         self.assertIsNone(a.source)
 
 
 @unittest.skipUnless(TOOLS, "needs Poppler and pdf.js (npm ci in scripts/)")
 class NoSourceEndToEnd(unittest.TestCase):
+    def fake_lint(self, readings):
+        real = resume_lint.EXTRACTORS
+        resume_lint.EXTRACTORS = [(n, d, (lambda pdf, t=t: t)) for (n, d, _), t in zip(real, readings)]
+        try:
+            return resume_lint.lint([str(EXAMPLE / "resume.pdf")], None)
+        finally:
+            resume_lint.EXTRACTORS = real
+
+    def test_a_pdf_with_no_text_fails(self):
+        pdf = self.fake_lint([""] * 5)["pdfs"][0]
+        self.assertFalse(pdf["passed"])
+        self.assertIn("NO TEXT: no parser read any words", pdf["layout"])
+
+    def test_without_a_majority_every_parser_fails(self):
+        rep = self.fake_lint(["a b", "a b", "b a", "b a", "c"])
+        pdf = rep["pdfs"][0]
+        self.assertFalse(pdf["passed"])
+        self.assertEqual(pdf["consensus"], {"parsers": [], "words": None})
+        self.assertEqual({e["status"] for e in pdf["extractors"]}, {"no-consensus"})
+        self.assertIn("no reading shared by most parsers", report.render([rep]))
+
+    def test_job_lines_are_skipped(self):
+        text = (EXAMPLE / "resume.txt").read_text()
+        pdf = self.fake_lint([text] * 5)["pdfs"][0]
+        self.assertTrue(pdf["passed"])
+        self.assertEqual({(e["lines_total"], tuple(e["lines_broken"])) for e in pdf["extractors"]}, {(0, ())})
+
     def test_example_passes_with_full_agreement(self):
         with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()) as out:
             code = main([str(EXAMPLE / "resume.pdf"), "--json", f"{d}/r.json", "--html", f"{d}/r.html"])

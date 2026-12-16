@@ -133,12 +133,15 @@ def agreement(a, b):
 
 
 def consensus(streams):
-    """With no source text, the reference is the word stream most parsers agree on (case
-    ignored), ties going to the earliest parser. Returns (tokens, names of the parsers that read it)."""
+    """With no source text, the reference is the word stream more than half the parsers read
+    (case ignored). Returns (tokens, names of the parsers that read it), or (None, []) when no
+    reading has a majority, in which case no parser can pass."""
     groups = {}
     for name, toks in streams:
         groups.setdefault(tuple(t.lower() for t in toks), []).append((name, toks))
-    best = max(groups.values(), key=len)  # max keeps the first of equal-size groups
+    best = max(groups.values(), key=len) if groups else []
+    if 2 * len(best) <= len(streams):
+        return None, []
     return best[0][1], [n for n, _ in best]
 
 
@@ -156,8 +159,8 @@ def check_pdf(pdf, ref_tokens, ref_text, keywords=(), pages=None):
             texts.append((name, desc, None, str(e)[:200]))
     read = [(n, tokens(t)) for n, _, t, err in texts if err is None]
     if ref_tokens is None:
-        ref_tokens, agreed = consensus(read) if read else ([], [])
-        r["consensus"] = {"parsers": agreed, "words": len(ref_tokens)}
+        ref_tokens, agreed = consensus(read)
+        r["consensus"] = {"parsers": agreed, "words": len(ref_tokens) if ref_tokens is not None else None}
         r["agreement"] = {"parsers": [n for n, _ in read],
                           "percent": [[agreement(a, b) for _, b in read] for _, a in read]}
     for name, desc, text, err in texts:
@@ -165,7 +168,7 @@ def check_pdf(pdf, ref_tokens, ref_text, keywords=(), pages=None):
             r["extractors"].append({"name": name, "desc": desc, "status": "error", "error": err,
                                     "junk": [], "keywords_missing": []})
             continue
-        status, diffs = compare(ref_tokens, tokens(text))
+        status, diffs = compare(ref_tokens, tokens(text)) if ref_tokens is not None else ("no-consensus", [])
         junk = sorted({f"U+{ord(c):04X}" if len(c) == 1 else c for c in JUNK.findall(text)})
         flat = " ".join(text.split())  # a keyword may wrap across lines
         missing = keywords_missing(flat, keywords)
@@ -192,6 +195,8 @@ def check_pdf(pdf, ref_tokens, ref_text, keywords=(), pages=None):
         r["layout"] = [f"LAYOUT CHECK FAILED: {(lay.stderr.strip().splitlines() or ['no output'])[-1][:200]}"]
     else:
         r["layout"] = [l.strip() for l in lay.stdout.splitlines()[1:] if l.strip()]
+    if read and not any(toks for _, toks in read):  # a scan or outlined text: nothing for a parser to read
+        r["layout"].insert(0, "NO TEXT: no parser read any words")
     if ref_text:  # split lists are found from the source's bullets
         r["layout"] += [i for i in split_lists(pdf, r["pages"], ref_text) if not any("LIST SPLIT" in l for l in r["layout"])]
     return r

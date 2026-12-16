@@ -31,8 +31,10 @@ def checks(e, kw_total, nosource=False):
     words are held to what most parsers read, and job lines can't be checked."""
     words_ok = e["status"] in ("exact", "case")
     diffs = f'{e.get("diff_count", 0)} difference{"s" * (e.get("diff_count") != 1)}'
-    if nosource:
-        words = "same words as the others" if words_ok else diffs + " from the others"
+    if e["status"] == "no-consensus":
+        words = "no reading shared by most parsers"
+    elif nosource:
+        words = "same words as most of the others" if words_ok else diffs + " from most of the others"
     else:
         words = ("every word, in order" if e["status"] == "exact" else "every word, in order (case ignored)") \
             if words_ok else diffs
@@ -83,7 +85,7 @@ def file_checks(r):
          f'{len(r["fonts"])} fonts' + ("" if fonts_ok else ": " + ", ".join(f["name"] for f in r["fonts"] if not f["ok"]))),
         ("Tagged PDF (accessibility structure)", r["tagged"], "yes" if r["tagged"] else "no"),
         ("Clickable links", len(r.get("links", [])) >= 3, ", ".join(l.replace("https://", "") for l in r.get("links", [])) or "none"),
-        ("Layout: no lone last words" + (" (split lists need --source)" if "agreement" in r else ", no split lists"), not r["layout"],
+        ("Text layer and layout: no lone last words" + (" (split lists need --source)" if "agreement" in r else ", no split lists"), not r["layout"],
          "clean" if not r["layout"] else "; ".join(r["layout"])),
     ]
     return "".join(
