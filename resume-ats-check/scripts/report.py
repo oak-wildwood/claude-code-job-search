@@ -152,15 +152,28 @@ def variant_section(rep, n=1):
 
 def main():
     out, reports = sys.argv[1], [json.loads(Path(p).read_text(encoding="utf-8")) for p in sys.argv[2:]]
-    PREVIEW_DIRS.append(Path(out).parent)
+    write(reports, out)
+    print(f"wrote {out}")
+
+
+def write(reports, out):
+    """Render report dicts (verify.py / resume-lint JSON) into one HTML file at `out`."""
+    out = Path(out)
+    if out.parent not in PREVIEW_DIRS:
+        PREVIEW_DIRS.append(out.parent)
+    out.write_text(render(reports), encoding="utf-8")
+
+
+def render(reports):
     generated = reports[0]["generated"].replace("T", " ")
     all_ok = all(p["passed"] for r in reports for p in r["pdfs"] if p["kind"] != "plain")
     sections = "".join(variant_section(r, n) for n, r in enumerate(reports, 1))
     parsers = len(reports[0]["pdfs"][0]["extractors"])
+    version = f'<span>resume-lint {E(reports[0]["version"])}</span>' if reports[0].get("version") else ""
     page = f"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Resume ATS Report</title>
+<title>Resume Lint</title>
 <style>
 /* Layout: an ink band carrying the verdict, then one ruled section per resume version. */
 :root {{
@@ -244,10 +257,10 @@ footer code {{ font-family: var(--mono); font-size: 12px; }}
 <div class="band"><div class="wrap">
   <div>
     <p class="eyebrow" style="color: var(--gold)">ATS parser check</p>
-    <h1>Resume ATS Report</h1>
+    <h1>Resume Lint</h1>
     <p>Each PDF is read by {parsers} text extractors, the libraries resume-screening software is built on. The words each one reads come out the same, in the same order, as the source text.</p>
   </div>
-  <div class="meta"><span class="verdict {'ok' if all_ok else 'bad'}">{'All PDFs pass' if all_ok else 'Some PDFs fail'}</span><span>Generated {E(generated)}</span></div>
+  <div class="meta"><span class="verdict {'ok' if all_ok else 'bad'}">{'All PDFs pass' if all_ok else 'Some PDFs fail'}</span><span>Generated {E(generated)}</span>{version}</div>
 </div></div>
 <main class="wrap">{sections}</main>
 <footer class="wrap">
@@ -259,11 +272,10 @@ footer code {{ font-family: var(--mono); font-size: 12px; }}
     <dt>Hidden chars</dt><dd>No zero-width spaces, byte-order marks, private-use glyphs or unmapped glyphs. Google Docs exports add zero-width spaces after bullets.</dd>
     <dt>File checks</dt><dd>Page count, fonts embedded with text maps (so text can be copied), tagging, clickable links, no lone last words, and no bullet list split across a page break.</dd>
   </dl>
-  <p>The source text is the reference. A plain PDF, when included, is a baseline for comparison and never fails the run. These are the text extractors resume parsers are built on, not the commercial parsers inside Workday or Greenhouse; a real application's autofill is the final word. Checked by the <code>resume-ats-check</code> skill.</p>
+  <p>The source text is the reference. A plain PDF, when included, is a baseline for comparison and never fails the run. These are the text extractors resume parsers are built on, not the commercial parsers inside Workday or Greenhouse; a real application's autofill is the final word. Checked by <code>resume-lint</code>, from the <code>resume-ats-check</code> skill.</p>
 </footer>
 """
-    Path(out).write_text(page, encoding="utf-8")
-    print(f"wrote {out}")
+    return page
 
 
 if __name__ == "__main__":

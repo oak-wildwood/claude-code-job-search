@@ -1,7 +1,7 @@
 """Unit tests for verify.py's pure checks. No PDF tools needed: python3 -m unittest test_verify"""
 import unittest
 
-from verify import compare, dated_lines, is_bullet, keywords_missing, lines_intact, tokens
+from resume_lint import compare, dated_lines, is_bullet, keywords_missing, lines_intact, tokens
 
 
 class Tokens(unittest.TestCase):

@@ -12,11 +12,13 @@ Scripts live in `scripts/` next to this file:
 
 | Script | Does |
 |---|---|
-| `verify.py` | Runs every check on each PDF and writes JSON. Exit 1 if any non-baseline PDF fails. |
-| `report.py` | Turns one or more JSON files into a single self-contained HTML report. |
-| `check_layout.py` | Layout check (one-word last lines, lists split across pages). Called by `verify.py`. |
-| `pdfjs_text.mjs` | pdf.js extractor. Called by `verify.py`. |
-| `test_verify.py` | Unit tests for the checks (`python3 -m unittest test_verify` in `scripts/`). No PDF tools needed. |
+| `resume-lint` | The command: runs every check on each PDF, prints a summary, and writes JSON (`--json`) and a self-contained HTML report (`--html`). Exit 0 if every candidate passes, 1 if any fails, 2 on a usage error. |
+| `resume_lint.py` | The checks behind `resume-lint`, importable. |
+| `report.py` | Turns one or more JSON files into a single HTML report, one section per file. |
+| `verify.py` | The older entry point: `resume-lint` with `--ref` for `--source`. |
+| `check_layout.py` | Layout check (one-word last lines, lists split across pages). Called by `resume-lint`. |
+| `pdfjs_text.mjs` | pdf.js extractor. Called by `resume-lint`. |
+| `test_*.py` | Tests (`python3 -m unittest` in `scripts/`). The end-to-end ones skip without Poppler and pdf.js. |
 | `keywords.example.txt` | Example keywords. Copy to `keywords.txt` (git-ignored) and list the user's own skills. With neither `keywords.txt` nor `--keywords`, no keywords are checked. |
 
 ## Inputs
@@ -25,7 +27,7 @@ Scripts live in `scripts/` next to this file:
    document (a Google Docs "Download as plain text", a Markdown or text resume, a Word export).
    Lines starting `* `, `- `, `• ` or `● ` are bullets, which the split-list check uses. Ask the user which source
    the PDF should match; **never use the PDF's own text as the reference**, since that can't fail.
-2. **PDFs, each as `kind:path`.**
+2. **PDFs, each as a path or `kind:path`.** A bare path is a `designed` candidate.
    - `plain:` is a baseline (for example a plain export of the same document). It is reported,
      but never fails the run.
    - Any other kind is a candidate: `designed:`, `tailored:`, or any word. The kind becomes the
@@ -37,19 +39,21 @@ Scripts live in `scripts/` next to this file:
 
 ```
 S=<this skill's directory>/scripts
-python3 $S/verify.py --label Resume --ref <source.txt> --json <out>/report.json \
-  [--pages 2] [--keywords <file>] designed:<resume.pdf> ["plain:<plain.pdf>"]
-python3 $S/report.py <out>/ats-report.html <out>/report.json [<out>/report-2.json ...]
+$S/resume-lint <resume.pdf> ["plain:<plain.pdf>"] --source <source.txt> --label Resume \
+  [--pages 2] [--keywords <file>] --json <out>/report.json --html <out>/ats-report.html
 ```
 
-Run `verify.py` once per reference text (for example one per resume variant), then pass all
-the JSON files to one `report.py` call, which gives one section per resume. Tell the user where
-the report is; it is one HTML file with the thumbnails inlined, so it can be opened or sent as is.
+`--json` and `--html` take an optional path (default `resume-lint.json` and `resume-lint.html`
+in the current folder). For several resume variants, run `resume-lint --json` once per source
+text, then pass all the JSON files to one report:
+`python3 $S/report.py <out>/ats-report.html <out>/report.json [<out>/report-2.json ...]`,
+which gives one section per resume. Tell the user where the report is; it is one HTML file with
+the thumbnails inlined, so it can be opened or sent as is.
 
 To try it without a resume of your own, `example/` has an invented one:
 
 ```
-python3 $S/verify.py --ref example/resume.txt --keywords $S/keywords.example.txt example:example/resume.pdf
+$S/resume-lint example/resume.pdf --source example/resume.txt --keywords $S/keywords.example.txt
 ```
 
 ## What passes
