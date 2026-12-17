@@ -110,49 +110,56 @@ HIMALAYAS_QUERIES = ["vue", "react", "typescript", "angular", "frontend", "node"
                      "fullstack", ".net"]
 
 GREENHOUSE = [
-    # Every token answered with at least one job on 2026-11-19. A token that 404s is
+    # Every token answered with at least one job on 2026-11-19, or on 2026-12-17 for the ones
+    # added from VueJobs (see COMPANY_NAMES). A token that 404s is
     # reported by the gather (see FAILED_FEEDS), so prune or fix it when one shows up.
     "adyen", "affirm", "airbnb", "airtable", "algolia", "anthropic", "asana",
     "assemblyai", "attentive", "automatticcareers", "bitwarden", "block", "braze",
     "brex", "buildkite", "calendly", "calm", "carta", "chime", "circleci", "cloudflare",
     "cockroachlabs", "coinbase", "collibra", "comet", "contentful", "coursera", "cribl",
     "cultureamp", "customerio", "dashlane", "databricks", "datadog", "descope",
-    "discord", "dropbox", "duolingo", "elastic", "endorlabs", "faire", "fanaticsinc",
-    "fastly", "figma", "fingerprint", "fivetran", "gemini", "gitlab", "grafanalabs",
-    "greenhouse", "gusto", "harnessinc", "highnote", "honeycomb", "hootsuite",
-    "instacart", "intercom", "justworks", "labelbox", "later", "lattice",
-    "launchdarkly", "lithic", "mercury", "mixpanel", "mongodb", "narvar", "netlify",
-    "newrelic", "ngrokinc", "offerup", "okta", "oscar", "pagerduty", "payoneer",
-    "peloton", "pinterest", "planetscale", "ramp", "reddit", "remote", "robinhood",
-    "roblox", "samsara", "scaleai", "seatgeek", "shein", "shipbobinc", "sigmacomputing",
-    "smartsheet", "stabilityai", "stockx", "storyblok", "stripe", "tailscale", "toast",
-    "togetherai", "treasuryprime", "twilio", "typeform", "udemy", "unframe", "veracode",
-    "veracyte", "vercel", "vonage", "wise", "wizinc", "zscaler",
+    "discord", "doximity", "dropbox", "duolingo", "elastic", "endorlabs", "faire",
+    "fanaticsinc", "fastly", "figma", "fingerprint", "fivetran", "gemini", "gitlab",
+    "grafanalabs", "greenhouse", "gusto", "harnessinc", "heartflowinc", "highnote",
+    "honeycomb", "hootsuite", "instacart", "intercom", "justworks",
+    "k2spacecorporation", "labelbox", "later", "lattice", "launchdarkly", "lithic",
+    "mercury", "mixpanel", "mongodb", "narvar", "netlify", "newrelic", "ngrokinc",
+    "nortal", "offerup", "okta", "onboardmeetings", "oscar", "outsideanalytics",
+    "pagerduty", "payoneer", "peloton", "pinterest", "planetscale", "ramp", "reddit",
+    "remote", "robinhood", "roblox", "samsara", "scaleai", "seatgeek", "shein",
+    "shipbobinc", "sigmacomputing", "smartsheet", "space", "stabilityai", "stockx",
+    "storyblok", "stripe", "tailscale", "toast", "togetherai", "treasuryprime",
+    "twilio", "twosixtechnologies", "typeform", "udemy", "unframe", "veracode",
+    "veracyte", "vercel", "vonage", "vynyl", "wise", "wizinc", "xla", "zscaler",
+    "zyngacareers",
 ]
 ASHBY = [
-    # Every token answered with at least one job on 2026-11-19. A token that 404s is
+    # Every token answered with at least one job on 2026-11-19, or on 2026-12-17 for the ones
+    # added from VueJobs (see COMPANY_NAMES). A token that 404s is
     # reported by the gather (see FAILED_FEEDS), so prune or fix it when one shows up.
     "1password", "airbyte", "airwallex", "amplitude", "anyscale", "Ashby", "Atlan",
-    "AuthZed", "benchling", "Braintrust", "bubble", "buffer", "capsule", "Clerk",
-    "clickhouse", "clickup", "cognition", "Cohere", "Column", "Cube", "Cursor",
-    "Deepgram", "docker", "Doppler", "Drata", "Dust", "ElevenLabs", "Fig",
-    "frontcareers", "fullstory", "gamma", "Gray Swan AI", "handshake", "Harvey",
-    "helpscout", "Hex", "Hightouch", "Infisical", "Inngest", "Knock", "LangChain",
-    "Lightdash", "lightspeedhq", "Linear", "litmus", "LlamaIndex", "midjourney",
-    "Mintlify", "miro", "Modal", "moderntreasury", "motherduck", "mural", "Neon",
-    "nerdwallet", "Notion", "OneSchema", "OpenAI", "Oyster", "perplexity", "Pinecone",
-    "Plaid", "Plain", "Plane", "poolside", "poshmark", "PostHog", "Prefect", "prelude",
-    "Railway", "Ramp", "Render", "Replit", "Resend", "roboflow", "runway", "sanity",
-    "Secureframe", "semgrep", "sentry", "snowflake", "snyk", "spruceid", "substack",
-    "Supabase", "Svix", "Synctera", "Temporal", "Tldraw", "triggerdev", "Unit", "Vanta",
-    "vantage", "Warp", "Weaviate", "webflow", "WorkOS", "writer", "WunderGraph",
+    "atomic-financial", "AuthZed", "benchling", "Braintrust", "bubble", "buffer",
+    "capsule", "Clerk", "clickhouse", "clickup", "cognition", "Cohere", "Column",
+    "Cube", "Cursor", "Deepgram", "Discernis", "docker", "Doppler", "Drata", "Dust",
+    "ElevenLabs", "Fig", "frontcareers", "fullstory", "gamma", "Gray Swan AI",
+    "h2analytics", "handshake", "Harvey", "helpscout", "Hex", "Hightouch", "Infisical",
+    "Inngest", "Knock", "LangChain", "Lightdash", "lightspeedhq", "Linear", "litmus",
+    "LlamaIndex", "midjourney", "Mintlify", "miro", "Modal", "moderntreasury",
+    "motherduck", "mural", "Neon", "nerdwallet", "Notion", "OneSchema", "OpenAI",
+    "Oyster", "perplexity", "Pinecone", "Plaid", "Plain", "Plane", "poolside",
+    "poshmark", "PostHog", "Prefect", "prelude", "Railway", "Ramp", "Render", "Replit",
+    "Resend", "roboflow", "runway", "sanity", "Secureframe", "semgrep", "sentry",
+    "snowflake", "snyk", "spherecast", "spruceid", "substack", "Supabase", "Svix",
+    "Synctera", "Temporal", "Tldraw", "triggerdev", "Unit", "Vanta", "vantage",
+    "walrusfi", "Warp", "Weaviate", "webflow", "WorkOS", "writer", "WunderGraph",
     "zapier", "Zed",
 ]
 LEVER = [
-    # Every token answered with at least one job on 2026-11-19. A token that 404s is
+    # Every token answered with at least one job on 2026-11-19, or on 2026-12-17 for the ones
+    # added from VueJobs (see COMPANY_NAMES). A token that 404s is
     # reported by the gather (see FAILED_FEEDS), so prune or fix it when one shows up.
-    "15five", "aerostrat", "angellist", "brilliant", "fly", "gopuff", "immuta",
-    "metabase", "ro", "twingate", "veeva", "zilliz",
+    "15five", "aerostrat", "angellist", "brilliant", "fly", "gohighlevel", "gopuff",
+    "immuta", "metabase", "ro", "twingate", "veeva", "wise-integration", "zilliz",
 ]
 
 # Display names for feed tokens that aren't the company's name as written (a board slug like
@@ -233,6 +240,23 @@ COMPANY_NAMES = {
     "prelude": "Prelude",
     "litmus": "Litmus",
     "spruceid": "SpruceID",
+    # Added 2026-12-17 from the boards behind VueJobs posts.
+    "heartflowinc": "HeartFlow",
+    "k2spacecorporation": "K2 Space",
+    "onboardmeetings": "OnBoard",
+    "outsideanalytics": "Outside Analytics",
+    "space": "Space Programs",
+    "twosixtechnologies": "Two Six Technologies",
+    "vynyl": "VYNYL",
+    "xla": "XLA",
+    "zyngacareers": "Zynga",
+    "Discernis": "Discernis AI",
+    "atomic-financial": "Atomic",
+    "h2analytics": "H2 Analytics",
+    "spherecast": "Spherecast",
+    "walrusfi": "Walrus",
+    "gohighlevel": "HighLevel",
+    "wise-integration": "WISE Integration",
 }
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
