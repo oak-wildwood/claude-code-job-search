@@ -1,5 +1,6 @@
 """Tests for find_jobs.py's VueJobs source: python3 -m unittest test_find_jobs (in this folder).
 Every employer, title and link here is invented. Nothing is fetched."""
+import json
 import unittest
 
 import find_jobs
@@ -92,6 +93,91 @@ class Jobs(unittest.TestCase):
         self.assertEqual(find_jobs.vuejobs_jobs(xml), [])
 
 
+def page(apply_href="https://job-boards.greenhouse.io/larkspurlabs/jobs/4001?utm_source=vuejobs.com&amp;ref=vuejobs.com",
+         location_type="TELECOMMUTE", countries=("US",), salary=None, description="<p>We build Vue 3 apps in TypeScript.</p>",
+         date="2026-12-04T13:55:36.000000Z"):
+    posting = {"@type": "JobPosting", "title": "Senior Frontend Engineer", "datePosted": date, "description": description,
+               "hiringOrganization": {"@type": "Organization", "name": "Larkspur Labs"},
+               "applicantLocationRequirements": [{"@type": "Country", "name": c} for c in countries]}
+    if location_type:
+        posting["jobLocationType"] = location_type
+    if salary:
+        posting["baseSalary"] = salary
+    ld = json.dumps({"@context": "https://schema.org", "@graph": [{"@type": "WebSite", "name": "Vue.js Jobs"}, posting]})
+    link = (f'<a href="{apply_href}" rel="noopener noreferrer" target="_blank" class="btn"><!--[--><!--[--> Apply Now '
+            '<span class="iconify"></span><!--]--></a>') if apply_href else ""
+    return f'<html><head><script type="application/ld+json">{ld}</script></head><body><h1>Senior Frontend Engineer</h1>{link}</body></html>'
+
+
+def usd(lo, hi, unit="YEAR", currency="USD"):
+    return {"@type": "MonetaryValue", "currency": currency,
+            "value": {"@type": "QuantitativeValue", "minValue": lo, "maxValue": hi, "unitText": unit}}
+
+
+class ParsePage(unittest.TestCase):
+    def test_fields(self):
+        p = find_jobs.parse_vuejobs_page(page(salary=usd(150000, 185000)))
+        self.assertEqual(p["apply_url"], "https://job-boards.greenhouse.io/larkspurlabs/jobs/4001")
+        self.assertTrue(p["remote"])
+        self.assertTrue(p["us_eligible"])
+        self.assertEqual(p["posted"], "2026-12-04T13:55:36.000000Z")
+        self.assertEqual(p["salary_text"], "$150000 - $185000")
+        self.assertIn("Vue 3", p["description"])
+
+    def test_not_remote(self):
+        self.assertFalse(find_jobs.parse_vuejobs_page(page(location_type=None))["remote"])
+
+    def test_us_eligibility(self):
+        self.assertFalse(find_jobs.parse_vuejobs_page(page(countries=("PT",)))["us_eligible"])
+        self.assertTrue(find_jobs.parse_vuejobs_page(page(countries=("PT", "US")))["us_eligible"])
+        self.assertTrue(find_jobs.parse_vuejobs_page(page(countries=()))["us_eligible"])  # unstated: judge decides
+
+    def test_hourly_and_other_pay(self):
+        self.assertEqual(find_jobs.parse_vuejobs_page(page(salary=usd(45.45, 49.24, "HOUR")))["salary_text"], "$45.45/hr - $49.24/hr")
+        self.assertEqual(find_jobs.parse_vuejobs_page(page(salary=usd(9400, 9400, "MONTH")))["salary_text"], "")
+        self.assertEqual(find_jobs.parse_vuejobs_page(page(salary=usd(2_000_000, 3_000_000, currency="INR")))["salary_text"], "")
+
+    def test_no_apply_link(self):
+        self.assertEqual(find_jobs.parse_vuejobs_page(page(apply_href=None))["apply_url"], "")
+
+    def test_no_job_posting(self):
+        self.assertIsNone(find_jobs.parse_vuejobs_page("# Senior Frontend Engineer\n\n[Apply Now](https://x.test/)"))
+        self.assertIsNone(find_jobs.parse_vuejobs_page('<script type="application/ld+json">{not json</script>'))
+
+
+class CleanApplyUrl(unittest.TestCase):
+    def test_drops_vuejobs_tracking_only(self):
+        self.assertEqual(find_jobs.clean_apply_url("https://careers.example.test/job?gh_jid=12&amp;ref=vuejobs.com&amp;utm_source=vuejobs.com"),
+                         "https://careers.example.test/job?gh_jid=12")
+
+    def test_refuses_other_schemes_and_vuejobs(self):
+        self.assertEqual(find_jobs.clean_apply_url("javascript:alert(1)"), "")
+        self.assertEqual(find_jobs.clean_apply_url("mailto:jobs@example.test"), "")
+        self.assertEqual(find_jobs.clean_apply_url("https://vuejobs.com/employer/post-a-job"), "")
+        self.assertEqual(find_jobs.clean_apply_url(""), "")
+
+
+class Boards(unittest.TestCase):
+    def test_ats_board(self):
+        self.assertEqual(find_jobs.ats_board("https://job-boards.greenhouse.io/larkspurlabs/jobs/4001"), ("greenhouse", "larkspurlabs"))
+        self.assertEqual(find_jobs.ats_board("https://boards.greenhouse.io/larkspurlabs/jobs/4001"), ("greenhouse", "larkspurlabs"))
+        self.assertEqual(find_jobs.ats_board("https://job-boards.eu.greenhouse.io/mapletern/jobs/5001"), ("greenhouse-eu", "mapletern"))
+        self.assertEqual(find_jobs.ats_board("https://jobs.ashbyhq.com/Copper%20Wren/abc-123"), ("ashby", "Copper Wren"))
+        self.assertEqual(find_jobs.ats_board("https://jobs.lever.co/quillfern/abc-123"), ("lever", "quillfern"))
+        self.assertIsNone(find_jobs.ats_board("https://quillfern.wd5.myworkdayjobs.com/External/job/123"))
+        self.assertIsNone(find_jobs.ats_board("https://jobs.ashbyhq.com/quillfern"))
+
+    def test_unsearched_boards(self):
+        known = find_jobs.GREENHOUSE[0]
+        self.assertEqual(find_jobs.unsearched_boards([
+            f"https://job-boards.greenhouse.io/{known}/jobs/1",
+            "https://job-boards.greenhouse.io/larkspurlabs/jobs/2",
+            "https://job-boards.greenhouse.io/larkspurlabs/jobs/3",
+            "https://job-boards.eu.greenhouse.io/mapletern/jobs/4",
+            "https://example.test/careers",
+        ]), [("greenhouse", "larkspurlabs"), ("greenhouse-eu", "mapletern")])
+
+
 class Fetch(unittest.TestCase):
     def setUp(self):
         self._get, find_jobs.FAILED_FEEDS[:] = find_jobs.get, []
@@ -101,14 +187,63 @@ class Fetch(unittest.TestCase):
         find_jobs.FAILED_FEEDS[:] = []
 
     def test_unreachable_feed_is_reported(self):
-        def boom(url):
+        def boom(url, accept=None):
             raise OSError("down")
         find_jobs.get = boom
         self.assertEqual(find_jobs.from_vuejobs(), [])
         self.assertEqual(find_jobs.FAILED_FEEDS, [("VueJobs", "feed", "OSError")])
 
+    def fake(self, pages):
+        feed_xml = feed(
+            item("Senior Frontend Engineer", "Larkspur Labs", "Denver, CO, US", "larkspur-labs-senior-frontend-engineer"),
+            item("Senior Software Engineer", "Copper Wren", "Boise, ID, US", "copper-wren-senior-software-engineer"),
+            item("Senior Vue Developer", "Quill &amp; Fern", "Remote", "quill-fern-senior-vue-developer"))
+
+        def get(url, accept=None):
+            if url == find_jobs.VUEJOBS_FEED:
+                return feed_xml
+            self.assertEqual(accept, "text/html")
+            if url not in pages:
+                raise OSError("down")
+            return pages[url]
+        find_jobs.get = get
+        find_jobs.VUEJOBS_APPLY_URLS[:] = []
+
+    def test_pages_enrich_and_drop_on_site(self):
+        self.fake({
+            "https://vuejobs.com/jobs/larkspur-labs-senior-frontend-engineer": page(salary=usd(160000, 190000)),
+            "https://vuejobs.com/jobs/copper-wren-senior-software-engineer":
+                page(apply_href="https://jobs.lever.co/copperwren/abc", location_type=None),
+        })
+        jobs = find_jobs.from_vuejobs()
+        self.assertEqual([j["company"] for j in jobs], ["Larkspur Labs", "Quill & Fern"])
+        lark, quill = jobs
+        self.assertEqual(lark["url"], "https://job-boards.greenhouse.io/larkspurlabs/jobs/4001")
+        self.assertEqual(lark["via"], "https://vuejobs.com/jobs/larkspur-labs-senior-frontend-engineer")
+        self.assertEqual(lark["salary"], 190000)
+        self.assertEqual(lark["posted"], "2026-12-04")
+        self.assertIn("typescript", lark["stack"])
+        self.assertEqual(lark["snippet"], "We build Vue 3 apps in TypeScript.")
+        # an unreadable page keeps the feed's record, and is reported
+        self.assertEqual(quill["url"], "https://vuejobs.com/jobs/quill-fern-senior-vue-developer")
+        self.assertEqual(find_jobs.FAILED_FEEDS, [("VueJobs", "job pages", "1 of 3 unreadable")])
+        # the on-site post's board is still listed for the ATS lists
+        self.assertIn("https://jobs.lever.co/copperwren/abc", find_jobs.VUEJOBS_APPLY_URLS)
+
+    def test_remote_only_can_be_turned_off(self):
+        self.fake({"https://vuejobs.com/jobs/copper-wren-senior-software-engineer": page(location_type=None)})
+        find_jobs.VUEJOBS_REMOTE_ONLY = False
+        try:
+            self.assertIn("Copper Wren", [j["company"] for j in find_jobs.from_vuejobs()])
+        finally:
+            find_jobs.VUEJOBS_REMOTE_ONLY = True
+
+    def test_not_us_eligible_is_dropped(self):
+        self.fake({"https://vuejobs.com/jobs/larkspur-labs-senior-frontend-engineer": page(countries=("PT",))})
+        self.assertNotIn("Larkspur Labs", [j["company"] for j in find_jobs.from_vuejobs()])
+
     def test_bad_xml_is_reported(self):
-        find_jobs.get = lambda url: "<html>not a feed"
+        find_jobs.get = lambda url, accept=None: "<html>not a feed"
         self.assertEqual(find_jobs.from_vuejobs(), [])
         self.assertEqual(find_jobs.FAILED_FEEDS[0][:2], ("VueJobs", "feed"))
 

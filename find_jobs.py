@@ -18,7 +18,8 @@ Two modes, picked with --mode:
     in addition to text. Writes job_candidates_contract.json so a contract
     gather never clobbers a fulltime one (and vice versa).
 
-Both modes also read the VueJobs RSS feed and keep its US and Remote posts.
+Both modes also read the VueJobs RSS feed, keep its US and Remote posts, and read each
+kept post's page for its pay, remote status, full text and application link.
 
 Output: writes the mode's JSON file (full records w/ snippets) next to this
 script and prints a short summary. No third-party deps (urllib + stdlib xml only).
@@ -93,6 +94,13 @@ WWR_FEEDS = [
 # with employer, location and a short snippet. Posts in their first 7 days are for VueJobs PRO
 # members and aren't in it, so a post shows up here about a week after it's listed.
 VUEJOBS_FEED = "https://app.vuejobs.com/feed/posts"
+# Each post the feed keeps is then read from its vuejobs.com page (allowed by its robots.txt), for
+# its pay, full text, remote status and the employer's own application link. This many at a time:
+VUEJOBS_PAGE_WORKERS = 4
+# Drop posts whose page doesn't mark them remote (schema.org jobLocationType TELECOMMUTE), as the
+# other sources keep only remote postings and the remote_us gate drops the rest at the judge step.
+# Set to False to judge hybrid and on-site posts too.
+VUEJOBS_REMOTE_ONLY = True
 # Himalayas' public search API has no auth and takes employment_type/country
 # as real server-side filters (verified 2026-09-24), unlike RemoteOK/Remotive
 # which only offer text/tag signal for "contract". One query per keyword since
@@ -291,11 +299,13 @@ def _failed(source, name, err):
     FAILED_FEEDS.append((source, name, f"HTTP {code}" if code else type(err).__name__))
 
 
-def get(url):
+def get(url, accept=None):
+    """The body at url, retried with backoff. accept replaces UA's Accept header."""
+    headers = {**UA, "Accept": accept} if accept else UA
     last = None
     for attempt in range(RETRIES):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=TIMEOUT) as r:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=TIMEOUT) as r:
                 return r.read().decode("utf-8", "replace")
         except Exception as e:  # noqa: BLE001 - transient (rate limit / network); back off
             last = e
@@ -659,12 +669,157 @@ def vuejobs_jobs(xml_text, mode="fulltime"):
     return out
 
 
+_LD_JSON = re.compile(r"<script[^>]*application/ld\+json[^>]*>(.*?)</script>", re.I | re.S)
+# The page's "Apply Now" button: an <a href="..."> whose text, within a few tags, is "Apply Now".
+_APPLY_LINK = re.compile(r"<a\s[^>]*?href=\"([^\"]+)\"[^>]*>(?:(?!</a>).){0,600}?\bApply Now\b", re.I | re.S)
+# Query parameters VueJobs adds to the application link, dropped so it matches the employer's own.
+_VJ_TRACKING = {"ref"}
+
+
+def _job_posting_ld(page_html):
+    """The page's schema.org JobPosting object (from its JSON-LD), or None."""
+    for m in _LD_JSON.finditer(page_html or ""):
+        try:
+            data = json.loads(m.group(1))
+        except ValueError:
+            continue
+        nodes = data.get("@graph", [data]) if isinstance(data, dict) else data if isinstance(data, list) else []
+        for node in nodes:
+            if isinstance(node, dict) and node.get("@type") == "JobPosting":
+                return node
+    return None
+
+
+def clean_apply_url(url):
+    """An application link without VueJobs' utm_* and ref parameters, or "" when it isn't an
+    http(s) link off vuejobs.com (a post VueJobs hosts itself has no outside link)."""
+    parts = urllib.parse.urlsplit(html.unescape(url or "").strip())
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or not host or host == "vuejobs.com" or host.endswith(".vuejobs.com"):
+        return ""
+    query = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+             if not k.lower().startswith("utm_") and k.lower() not in _VJ_TRACKING]
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, urllib.parse.urlencode(query), ""))
+
+
+def _salary_text(base):
+    """schema.org baseSalary as text extract_salary and extract_hourly_rate read: "$150000 - $185000"
+    a year or "$45.45 - $49.24/hr" an hour. Other units (a month, a day) and other currencies give ""."""
+    value = base.get("value") if isinstance(base, dict) else None
+    if not isinstance(value, dict) or str(base.get("currency") or "USD").upper() != "USD":
+        return ""
+    unit = str(value.get("unitText") or "").upper()
+    nums = [v for v in (value.get("minValue"), value.get("maxValue"), value.get("value"))
+            if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    if not nums or unit not in ("YEAR", "HOUR"):
+        return ""
+    fmt = (lambda n: f"${n:g}/hr") if unit == "HOUR" else (lambda n: f"${int(n)}")
+    return " - ".join(fmt(n) for n in sorted(set(nums)))
+
+
+def _countries(requirements):
+    """Country names in schema.org applicantLocationRequirements, upper-cased: "US", "PT"…"""
+    reqs = requirements if isinstance(requirements, list) else [requirements]
+    return {str(r.get("name")).strip().upper() for r in reqs if isinstance(r, dict) and r.get("name")}
+
+
+def parse_vuejobs_page(page_html):
+    """What a vuejobs.com post page adds to its feed item, or None when it has no JobPosting data:
+    remote (jobLocationType TELECOMMUTE), us_eligible (False only when the page names the countries
+    applicants must be in and the US isn't one), the full description, the date first posted (the feed's
+    date is when the post left PRO, about a week later), pay, and the employer's application link."""
+    posting = _job_posting_ld(page_html)
+    if posting is None:
+        return None
+    jlt = posting.get("jobLocationType")
+    apply = _APPLY_LINK.search(page_html)
+    return {
+        "remote": "TELECOMMUTE" in (jlt if isinstance(jlt, list) else [jlt]),
+        "us_eligible": (lambda c: not c or bool(c & {"US", "USA", "UNITED STATES"}))(
+            _countries(posting.get("applicantLocationRequirements"))),
+        "description": posting.get("description") if isinstance(posting.get("description"), str) else "",
+        "posted": posting.get("datePosted"),
+        "salary_text": _salary_text(posting.get("baseSalary")),
+        "apply_url": clean_apply_url(apply.group(1)) if apply else "",
+    }
+
+
+def vuejobs_record(feed_rec, page):
+    """The feed's record rebuilt from its page: the employer's application link as url (so it
+    matches the same job from its own board, and job-funnel's applied check), the VueJobs page
+    as via, and pay, stack and snippet from the full description."""
+    desc = strip_html(html.unescape(page["description"])) or feed_rec["snippet"]
+    r = rec(feed_rec["title"], feed_rec["company"], desc, page["apply_url"] or feed_rec["url"], "VueJobs",
+            feed_rec["location"], page["salary_text"], posted=page["posted"] or feed_rec["posted"])
+    if "vue" not in r["stack"]:
+        r["stack"].insert(0, "vue")
+    r["via"] = feed_rec["url"]
+    return r
+
+
+def ats_board(url):
+    """(ats, token) for a Greenhouse, Ashby or Lever job link, else None. An EU Greenhouse board
+    is "greenhouse-eu": from_greenhouse reads only the US board API."""
+    parts = urllib.parse.urlsplit(url or "")
+    host, segs = (parts.hostname or "").lower(), [p for p in parts.path.split("/") if p]
+    if not segs:
+        return None
+    if host in ("job-boards.greenhouse.io", "boards.greenhouse.io") and "jobs" in segs[1:2]:
+        return ("greenhouse", segs[0].lower())
+    if host in ("job-boards.eu.greenhouse.io", "boards.eu.greenhouse.io") and "jobs" in segs[1:2]:
+        return ("greenhouse-eu", segs[0].lower())
+    if host == "jobs.ashbyhq.com" and len(segs) >= 2:
+        return ("ashby", urllib.parse.unquote(segs[0]))
+    if host == "jobs.lever.co" and len(segs) >= 2:
+        return ("lever", segs[0].lower())
+    return None
+
+
+def unsearched_boards(urls):
+    """Boards behind these links that the GREENHOUSE, ASHBY and LEVER lists don't hold, as sorted
+    (ats, token) pairs. Adding one to its list finds that company's new jobs the day they're
+    posted, instead of a week later through VueJobs."""
+    known = {"greenhouse": {t.lower() for t in GREENHOUSE}, "ashby": {t.lower() for t in ASHBY},
+             "lever": {t.lower() for t in LEVER}, "greenhouse-eu": set()}
+    found = {ats_board(u) for u in urls} - {None}
+    return sorted((ats, tok) for ats, tok in found if tok.lower() not in known[ats])
+
+
+# Application links seen on VueJobs pages this run, for the "not searched" line in main().
+VUEJOBS_APPLY_URLS = []
+
+
+def _vuejobs_page(url):
+    try:
+        # Asked for HTML: given UA's Accept header, vuejobs.com answers with Markdown, which
+        # carries no JSON-LD.
+        return parse_vuejobs_page(get(url, accept="text/html"))
+    except Exception:  # noqa: BLE001 - counted as unreadable below, the feed record is kept
+        return None
+
+
 def from_vuejobs(mode="fulltime"):
     try:
-        return vuejobs_jobs(get(VUEJOBS_FEED), mode)
+        records = vuejobs_jobs(get(VUEJOBS_FEED), mode)
     except Exception as e:
         _failed("VueJobs", "feed", e)
         return []
+    with ThreadPoolExecutor(max_workers=VUEJOBS_PAGE_WORKERS) as ex:
+        pages = list(ex.map(_vuejobs_page, [r["url"] for r in records]))
+    out, unreadable = [], 0
+    for r, page in zip(records, pages):
+        if page is None:
+            unreadable += 1
+            out.append(r)  # judged on the feed's snippet, as before
+            continue
+        if page["apply_url"]:
+            VUEJOBS_APPLY_URLS.append(page["apply_url"])
+        if not page["us_eligible"] or (VUEJOBS_REMOTE_ONLY and not page["remote"]):
+            continue
+        out.append(vuejobs_record(r, page))
+    if unreadable:
+        FAILED_FEEDS.append(("VueJobs", "job pages", f"{unreadable} of {len(records)} unreadable"))
+    return out
 
 
 def from_greenhouse(token, mode="fulltime"):
@@ -778,6 +933,10 @@ def main():
     failed = sorted(FAILED_FEEDS)
     print(f"Unreachable feeds ({len(failed)}): "
           + (", ".join(f"{src} {name} ({why})" for src, name, why in failed) if failed else "none"))
+    boards = unsearched_boards(VUEJOBS_APPLY_URLS)
+    if boards:
+        print(f"Boards of VueJobs employers not in the ATS lists ({len(boards)}), add to search them "
+              "the day jobs are posted: " + ", ".join(f"{ats} {tok}" for ats, tok in boards))
     print(f"JSON written to: {out_path}")
     print(f"Next: Claude reads {out_name} and judges fit per record.")
 
