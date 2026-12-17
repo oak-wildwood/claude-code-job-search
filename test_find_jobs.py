@@ -74,7 +74,7 @@ class Jobs(unittest.TestCase):
         self.assertEqual(j["stack"][0], "vue")
 
     def test_title_entities_decoded(self):
-        xml = feed(item("Senior Engineer (PHP &amp;amp; Vue)", "Larkspur Labs", "Remote", "x"))
+        xml = feed(item("Senior Engineer (PHP &amp; Vue)", "Larkspur Labs", "Remote", "x"))
         self.assertEqual(find_jobs.vuejobs_jobs(xml)[0]["title"], "Senior Engineer (PHP & Vue)")
 
     def test_stack_not_doubled(self):
