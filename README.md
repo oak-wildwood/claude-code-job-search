@@ -4,7 +4,7 @@ Based on [Tom Colarusso's claude-code-job-search](https://github.com/Yodablues/c
 
 A [Claude Code](https://claude.ai/code) skill that finds remote software engineering jobs — full-time or contract — filters them against your resume and salary/rate requirements, and walks you through a triage workflow — all from your terminal.
 
-It queries public job APIs (RemoteOK, Remotive, Greenhouse, Ashby, Lever, and — contract mode only — We Work Remotely and Himalayas), applies a coarse keyword filter, then hands the results to Claude to judge real fit against your profile. You get a ranked shortlist and go through it one-by-one: apply or reject.
+It queries public job APIs (RemoteOK, Remotive, Greenhouse, Ashby, Lever, the VueJobs RSS feed, and — contract mode only — We Work Remotely and Himalayas), applies a coarse keyword filter, then hands the results to Claude to judge real fit against your profile. You get a ranked shortlist and go through it one-by-one: apply or reject.
 
 **Tuned for frontend and full-stack roles.** The pre-filter and the `has_frontend_work` gate drop roles whose title and job description show no frontend work (and frontend stacks you don't use), the rubric weights `frontend_fit` above `backend_fit`, and the search terms lean Vue, Angular and React. For backend or other roles, change `TECH` and `HIMALAYAS_QUERIES` in `find_jobs.py`, `FRONTEND_STACK` and `FRONTEND_TITLE` in `prefilter.py`, and in your `config.json` remove `has_frontend_work` from `hard_gates` and rebalance the `frontend_fit` and `backend_fit` weights under `judge_rubric.dimensions`.
 
@@ -30,7 +30,7 @@ It queries public job APIs (RemoteOK, Remotive, Greenhouse, Ashby, Lever, and �
 ### `/job-search` — Find and triage jobs
 
 - **Two modes:** `--mode fulltime` (default) or `--mode contract` — contract mode drops the seniority requirement, requires contract/1099/C2C language instead, and adds We Work Remotely as a source. Outputs go to separate files (`job_candidates.json` vs. `job_candidates_contract.json`) so gathering one never clobbers the other.
-- **Automated sourcing** from 200+ company ATS feeds + RemoteOK + Remotive (+ We Work Remotely in contract mode), parallelized
+- **Automated sourcing** from 200+ company ATS feeds + RemoteOK + Remotive + VueJobs (+ We Work Remotely in contract mode), parallelized
 - **Coarse pre-filter** by seniority (or contract language), role type, tech stack, and remote status
 - **Claude-powered fit scoring** against your actual profile (not just keyword matching)
 - **Already-applied detection** — skips companies you've already applied to (via tailored resume files on disk or a manual exclusion list), or, with the optional job-funnel backend, via its filter and company blocklist
