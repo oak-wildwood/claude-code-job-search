@@ -89,15 +89,15 @@ WWR_FEEDS = [
     "https://weworkremotely.com/categories/remote-front-end-programming-jobs.rss",
     "https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss",
 ]
+# VueJobs' public RSS feed (linked from every vuejobs.com page): every active post, worldwide,
+# with employer, location and a short snippet. Posts in their first 7 days are for VueJobs PRO
+# members and aren't in it, so a post shows up here about a week after it's listed.
+VUEJOBS_FEED = "https://app.vuejobs.com/feed/posts"
 # Himalayas' public search API has no auth and takes employment_type/country
 # as real server-side filters (verified 2026-09-24), unlike RemoteOK/Remotive
 # which only offer text/tag signal for "contract". One query per keyword since
 # the API has no OR-of-terms search; keep this list narrow to the user's
 # actual stack rather than mirroring the broad TECH list above.
-# VueJobs' public RSS feed (linked from every vuejobs.com page): every active post, worldwide,
-# with employer, location and a short snippet. Posts in their first 7 days are for VueJobs PRO
-# members and aren't in it, so a post shows up here about a week after it's listed.
-VUEJOBS_FEED = "https://app.vuejobs.com/feed/posts"
 HIMALAYAS_QUERIES = ["vue", "react", "typescript", "angular", "frontend", "node",
                      "fullstack", ".net"]
 
