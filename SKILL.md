@@ -294,7 +294,11 @@ Edit the CONFIG section at the top of `find_jobs.py` to customize:
 - `SENIORITY`, `ROLE`, `TECH` — coarse keyword filters for titles/descriptions (fulltime mode)
 - `CONTRACT_TERMS` — coarse keyword filter that replaces `SENIORITY` in contract mode
 - `WWR_FEEDS` — We Work Remotely RSS category URLs queried in contract mode
-- `VUEJOBS_FEED` — the VueJobs RSS feed, read in both modes
+- `VUEJOBS_FEED` — the VueJobs RSS feed, read in both modes. Each kept post's page is
+  then read: its record's `url` is the employer's own application link and `via` the
+  VueJobs page, and posts not marked remote are dropped (`VUEJOBS_REMOTE_ONLY`). The
+  gather also prints the Greenhouse, Ashby and Lever boards behind VueJobs posts that
+  the ATS lists don't hold; adding them finds those jobs the day they are posted.
 - `GREENHOUSE`, `ASHBY`, `LEVER` — company ATS tokens (unknown tokens are skipped safely; used in both modes)
 - `MANUAL_APPLIED` — set of company name tokens to exclude (already applied); skipped when `job_funnel` is configured
 - `APPLIED_DIR` — directory to scan for tailored resume/cover letter docs (auto-exclusion); skipped when `job_funnel` is configured
