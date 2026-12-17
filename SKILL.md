@@ -294,6 +294,7 @@ Edit the CONFIG section at the top of `find_jobs.py` to customize:
 - `SENIORITY`, `ROLE`, `TECH` — coarse keyword filters for titles/descriptions (fulltime mode)
 - `CONTRACT_TERMS` — coarse keyword filter that replaces `SENIORITY` in contract mode
 - `WWR_FEEDS` — We Work Remotely RSS category URLs queried in contract mode
+- `VUEJOBS_FEED` — the VueJobs RSS feed, read in both modes
 - `GREENHOUSE`, `ASHBY`, `LEVER` — company ATS tokens (unknown tokens are skipped safely; used in both modes)
 - `MANUAL_APPLIED` — set of company name tokens to exclude (already applied); skipped when `job_funnel` is configured
 - `APPLIED_DIR` — directory to scan for tailored resume/cover letter docs (auto-exclusion); skipped when `job_funnel` is configured
@@ -301,7 +302,9 @@ Edit the CONFIG section at the top of `find_jobs.py` to customize:
 
 ## Notes / maintenance
 
-- Sources: RemoteOK + Remotive (cross-company remote) and per-company Greenhouse/
+- Sources: RemoteOK + Remotive (cross-company remote), the VueJobs RSS feed (US
+  and Remote posts only; posts reach it about a week after they are listed, since
+  VueJobs keeps their first 7 days for PRO members) and per-company Greenhouse/
   Ashby/Lever feeds (both modes); We Work Remotely RSS (contract mode only).
   There is no universal job API; LinkedIn/Indeed are not scrapable. To widen
   coverage, add company ATS tokens to the CONFIG lists in `find_jobs.py`

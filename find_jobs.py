@@ -18,6 +18,8 @@ Two modes, picked with --mode:
     in addition to text. Writes job_candidates_contract.json so a contract
     gather never clobbers a fulltime one (and vice versa).
 
+Both modes also read the VueJobs RSS feed and keep its US and Remote posts.
+
 Output: writes the mode's JSON file (full records w/ snippets) next to this
 script and prints a short summary. No third-party deps (urllib + stdlib xml only).
 Edit CONFIG to tune criteria or add companies (unknown ATS tokens are skipped).
@@ -87,6 +89,10 @@ WWR_FEEDS = [
     "https://weworkremotely.com/categories/remote-front-end-programming-jobs.rss",
     "https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss",
 ]
+# VueJobs' public RSS feed (linked from every vuejobs.com page): every active post, worldwide,
+# with employer, location and a short snippet. Posts in their first 7 days are for VueJobs PRO
+# members and aren't in it, so a post shows up here about a week after it's listed.
+VUEJOBS_FEED = "https://app.vuejobs.com/feed/posts"
 # Himalayas' public search API has no auth and takes employment_type/country
 # as real server-side filters (verified 2026-09-24), unlike RemoteOK/Remotive
 # which only offer text/tag signal for "contract". One query per keyword since
@@ -600,6 +606,67 @@ def from_himalayas(mode="contract"):
     return out
 
 
+_VJ_FIELD = re.compile(r"<p>\s*<strong>\s*(Employer|Location):\s*</strong>(.*?)</p>", re.I | re.S)
+
+
+def parse_vuejobs_description(desc_html):
+    """A VueJobs feed item's description, as (employer, locations, snippet). The description
+    is HTML: a paragraph each for Employer and Location, then the first ~200 characters of
+    the posting. Locations are split on "|", e.g. ["New York, NY, US", "Remote"]."""
+    employer, locations = "", []
+    for name, value in _VJ_FIELD.findall(desc_html or ""):
+        value = html.unescape(strip_html(value))
+        if name.lower() == "employer":
+            employer = value
+        else:
+            locations = [part.strip() for part in value.split("|") if part.strip()]
+    snippet = html.unescape(strip_html(_VJ_FIELD.sub(" ", desc_html or "")))
+    return employer, locations, snippet
+
+
+def vuejobs_us_or_remote(locations):
+    """True when any location is in the US ("Austin, TX, US" or plain "US") or says Remote.
+    A bare "Remote" names no country, so it is kept for the judge step to check eligibility."""
+    for loc in locations:
+        last = loc.rsplit(",", 1)[-1].strip()
+        if last == "US" or "remote" in loc.lower():
+            return True
+    return False
+
+
+def vuejobs_url(link):
+    """The post's link without the feed's ?utm_source=rssfeed."""
+    parts = urllib.parse.urlsplit(link or "")
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+
+
+def vuejobs_jobs(xml_text, mode="fulltime"):
+    """Records from the VueJobs feed's XML: US or Remote posts that pass coarse_match. VueJobs
+    lists only posts that name Vue, which the short snippet often doesn't show, so coarse_match
+    is given "vue" too and the record's stack always includes it."""
+    out = []
+    for item in ET.fromstring(xml_text).findall(".//item"):
+        title = html.unescape(item.findtext("title") or "").strip()
+        employer, locations, snippet = parse_vuejobs_description(item.findtext("description") or "")
+        if not title or not employer or not vuejobs_us_or_remote(locations):
+            continue
+        if coarse_match(title, snippet + " vue", mode):
+            r = rec(title, employer, snippet, vuejobs_url(item.findtext("guid") or item.findtext("link")),
+                    "VueJobs", " | ".join(locations), posted=item.findtext("pubDate"))
+            if "vue" not in r["stack"]:
+                r["stack"].insert(0, "vue")
+            out.append(r)
+    return out
+
+
+def from_vuejobs(mode="fulltime"):
+    try:
+        return vuejobs_jobs(get(VUEJOBS_FEED), mode)
+    except Exception as e:
+        _failed("VueJobs", "feed", e)
+        return []
+
+
 def from_greenhouse(token, mode="fulltime"):
     out = []
     try:
@@ -670,7 +737,8 @@ def main():
     jobs = []
     with ThreadPoolExecutor(max_workers=32) as ex:
         futs = {ex.submit(from_remoteok, mode): ("RemoteOK", "remoteok"),
-                ex.submit(from_remotive, mode): ("Remotive", "remotive")}
+                ex.submit(from_remotive, mode): ("Remotive", "remotive"),
+                ex.submit(from_vuejobs, mode): ("VueJobs", "feed")}
         futs.update({ex.submit(from_greenhouse, t, mode): ("Greenhouse", t) for t in GREENHOUSE})
         futs.update({ex.submit(from_ashby, n, mode): ("Ashby", n) for n in ASHBY})
         futs.update({ex.submit(from_lever, t, mode): ("Lever", t) for t in LEVER})
