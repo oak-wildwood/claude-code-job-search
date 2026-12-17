@@ -110,7 +110,8 @@ HIMALAYAS_QUERIES = ["vue", "react", "typescript", "angular", "frontend", "node"
                      "fullstack", ".net"]
 
 GREENHOUSE = [
-    # Every token answered with at least one job on 2026-11-19. A token that 404s is
+    # Every token answered with at least one job on 2026-11-19, or on 2026-12-17 for the ones
+    # added from VueJobs (see COMPANY_NAMES). A token that 404s is
     # reported by the gather (see FAILED_FEEDS), so prune or fix it when one shows up.
     "adyen", "affirm", "airbnb", "airtable", "algolia", "anthropic", "asana",
     "assemblyai", "attentive", "automatticcareers", "bitwarden", "block", "braze",
@@ -133,7 +134,8 @@ GREENHOUSE = [
     "zyngacareers",
 ]
 ASHBY = [
-    # Every token answered with at least one job on 2026-11-19. A token that 404s is
+    # Every token answered with at least one job on 2026-11-19, or on 2026-12-17 for the ones
+    # added from VueJobs (see COMPANY_NAMES). A token that 404s is
     # reported by the gather (see FAILED_FEEDS), so prune or fix it when one shows up.
     "1password", "airbyte", "airwallex", "amplitude", "anyscale", "Ashby", "Atlan",
     "atomic-financial", "AuthZed", "benchling", "Braintrust", "bubble", "buffer",
@@ -153,7 +155,8 @@ ASHBY = [
     "zapier", "Zed",
 ]
 LEVER = [
-    # Every token answered with at least one job on 2026-11-19. A token that 404s is
+    # Every token answered with at least one job on 2026-11-19, or on 2026-12-17 for the ones
+    # added from VueJobs (see COMPANY_NAMES). A token that 404s is
     # reported by the gather (see FAILED_FEEDS), so prune or fix it when one shows up.
     "15five", "aerostrat", "angellist", "brilliant", "fly", "gohighlevel", "gopuff",
     "immuta", "metabase", "ro", "twingate", "veeva", "wise-integration", "zilliz",
