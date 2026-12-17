@@ -132,6 +132,13 @@ class ParsePage(unittest.TestCase):
         self.assertTrue(find_jobs.parse_vuejobs_page(page(countries=("PT", "US")))["us_eligible"])
         self.assertTrue(find_jobs.parse_vuejobs_page(page(countries=()))["us_eligible"])  # unstated: judge decides
 
+    def test_us_eligible_spellings(self):
+        for name in ("US", "USA", "U.S.", "United States", "United States of America"):
+            self.assertTrue(find_jobs.us_eligible([{"@type": "Country", "name": name}]), name)
+        self.assertFalse(find_jobs.us_eligible([{"name": "PT"}, {"name": "ESP"}]))
+        self.assertTrue(find_jobs.us_eligible([{"name": "Estados Unidos"}]))  # unknown name: judge decides
+        self.assertTrue(find_jobs.us_eligible(None))
+
     def test_hourly_and_other_pay(self):
         self.assertEqual(find_jobs.parse_vuejobs_page(page(salary=usd(45.45, 49.24, "HOUR")))["salary_text"], "$45.45/hr - $49.24/hr")
         self.assertEqual(find_jobs.parse_vuejobs_page(page(salary=usd(9400, 9400, "MONTH")))["salary_text"], "")
@@ -149,6 +156,12 @@ class CleanApplyUrl(unittest.TestCase):
     def test_drops_vuejobs_tracking_only(self):
         self.assertEqual(find_jobs.clean_apply_url("https://careers.example.test/job?gh_jid=12&amp;ref=vuejobs.com&amp;utm_source=vuejobs.com"),
                          "https://careers.example.test/job?gh_jid=12")
+
+    def test_no_shell_characters_survive(self):
+        url = find_jobs.clean_apply_url("https://careers.example.test/job/it&#39;s here;rm -rf ~?x=a&#39;b")
+        self.assertEqual(url, "https://careers.example.test/job/it%27s%20here;rm%20-rf%20~?x=a%27b")
+        self.assertFalse(set(url) & set("'\" `<>\\"))
+        self.assertEqual(find_jobs.clean_apply_url("https://user:pw@careers.example.test/job"), "")
 
     def test_refuses_other_schemes_and_vuejobs(self):
         self.assertEqual(find_jobs.clean_apply_url("javascript:alert(1)"), "")
@@ -216,19 +229,22 @@ class Fetch(unittest.TestCase):
                 page(apply_href="https://jobs.lever.co/copperwren/abc", location_type=None),
         })
         jobs = find_jobs.from_vuejobs()
-        self.assertEqual([j["company"] for j in jobs], ["Larkspur Labs", "Quill & Fern"])
-        lark, quill = jobs
+        self.assertEqual([j["company"] for j in jobs], ["Larkspur Labs"])
+        lark = jobs[0]
         self.assertEqual(lark["url"], "https://job-boards.greenhouse.io/larkspurlabs/jobs/4001")
         self.assertEqual(lark["via"], "https://vuejobs.com/jobs/larkspur-labs-senior-frontend-engineer")
         self.assertEqual(lark["salary"], 190000)
         self.assertEqual(lark["posted"], "2026-12-04")
         self.assertIn("typescript", lark["stack"])
         self.assertEqual(lark["snippet"], "We build Vue 3 apps in TypeScript.")
-        # an unreadable page keeps the feed's record, and is reported
-        self.assertEqual(quill["url"], "https://vuejobs.com/jobs/quill-fern-senior-vue-developer")
-        self.assertEqual(find_jobs.FAILED_FEEDS, [("VueJobs", "job pages", "1 of 3 unreadable")])
+        # an unreadable page's post is skipped, and reported
+        self.assertEqual(find_jobs.FAILED_FEEDS, [("VueJobs", "job pages", "1 of 3 unreadable, skipped")])
         # the on-site post's board is still listed for the ATS lists
         self.assertIn("https://jobs.lever.co/copperwren/abc", find_jobs.VUEJOBS_APPLY_URLS)
+
+    def test_bad_page_date_falls_back_to_feed(self):
+        self.fake({"https://vuejobs.com/jobs/larkspur-labs-senior-frontend-engineer": page(date="soon")})
+        self.assertEqual(find_jobs.from_vuejobs()[0]["posted"], "2026-12-16")
 
     def test_remote_only_can_be_turned_off(self):
         self.fake({"https://vuejobs.com/jobs/copper-wren-senior-software-engineer": page(location_type=None)})
