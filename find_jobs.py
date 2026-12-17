@@ -646,7 +646,7 @@ def vuejobs_jobs(xml_text, mode="fulltime"):
     is given "vue" too and the record's stack always includes it."""
     out = []
     for item in ET.fromstring(xml_text).findall(".//item"):
-        title = (item.findtext("title") or "").strip()
+        title = html.unescape(item.findtext("title") or "").strip()
         employer, locations, snippet = parse_vuejobs_description(item.findtext("description") or "")
         if not title or not employer or not vuejobs_us_or_remote(locations):
             continue
