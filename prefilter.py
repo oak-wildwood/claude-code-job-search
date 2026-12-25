@@ -56,7 +56,8 @@ def salary_floor(config_path):
         config = json.loads(Path(config_path).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return DEFAULT_SALARY_FLOOR
-    return config.get("requirements", {}).get("salary_floor", DEFAULT_SALARY_FLOOR)
+    floor = (config.get("requirements") or {}).get("salary_floor")
+    return DEFAULT_SALARY_FLOOR if floor is None else floor
 
 
 def salary_ok(salary, floor):

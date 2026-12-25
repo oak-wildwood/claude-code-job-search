@@ -211,7 +211,7 @@ class Level(unittest.TestCase):
     def test_under_level_titles_are_dropped(self):
         for title in ("Junior Developer", "Jr. Web Developer", "Software Engineer I", "Software Engineer II, Fullstack",
                       "Software Engineer (L2)", "Software Engineer 1", "Entry-Level Developer", "Software Engineering Intern",
-                      "New Grad Software Engineer", "Associate Software Engineer", "Mid-Level Frontend Engineer"):
+                      "New Grad Software Engineer", "Associate Software Engineer", "Mid-Level Frontend Engineer", "Mid Frontend Engineer"):
             self.assertFalse(self.match(title), title)
 
     def test_senior_levels_are_kept(self):
@@ -265,6 +265,11 @@ class Sources(unittest.TestCase):
         out = find_jobs.from_lever("quillfern")
         self.assertEqual([j["stack"] for j in out], [["angular"]])
 
+    def test_ashby_record_names_every_location(self):
+        self.serve({"jobs": [{"title": "Senior Frontend Engineer", "descriptionPlain": "Vue", "workplaceType": "Hybrid",
+                              "location": "Denver", "secondaryLocations": [{"location": "Remote (US)"}]}]})
+        self.assertEqual([j["location"] for j in find_jobs.from_ashby("quillfern")], ["Denver | Remote (US)"])
+
     def test_himalayas_fulltime(self):
         self.serve({"jobs": [self.himalayas(), self.himalayas(guid="larkspur-2", title="Senior Product Designer")]})
         out = find_jobs.from_himalayas("fulltime")
@@ -301,6 +306,7 @@ class SalaryFloor(unittest.TestCase):
         self.assertEqual(prefilter.salary_floor(os.path.join(self.dir, "none.json")), 100_000)
         self.assertEqual(prefilter.salary_floor(self.path("a.json", {"requirements": {"min_salary": 175000}})), 100_000)
         self.assertEqual(prefilter.salary_floor(self.path("b.json", {"requirements": {"salary_floor": 130000}})), 130_000)
+        self.assertEqual(prefilter.salary_floor(self.path("c.json", {"requirements": {"salary_floor": None}})), 100_000)
 
     def run_prefilter(self, *args):
         jobs = [{"title": f"Senior Engineer {pay}", "company": "Maple Tern", "salary": pay, "stack": ["vue"]}

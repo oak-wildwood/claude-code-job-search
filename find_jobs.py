@@ -55,7 +55,7 @@ UNLEVELED_STACK = {"vue", "angular"}
 # Titles that name a level below senior. A bare "II" or "2" is mid-level; "III" and up is kept.
 UNDER_LEVEL = re.compile(
     r"\b(?:junior|jr|intern|internship|entry[\s-]*level|new[\s-]*grad(?:uate)?|graduate|apprentice|"
-    r"associate|mid[\s-]*level|I|II|[LP]?[12])\b", re.I)
+    r"associate|mid(?:[\s-]*level)?|I|II|[LP]?[12])\b", re.I)
 ROLE = ["engineer", "developer", "swe", "software"]
 TECH = ["vue", "angular", "react", "typescript", "javascript", "full stack",
         "fullstack", "full-stack", "front-end", "frontend", "node", "python"]
@@ -902,12 +902,17 @@ def from_greenhouse(token, mode="fulltime"):
     return out
 
 
+def ashby_location(j):
+    """An Ashby job's locations as one string, so a remote option listed second reaches the judge."""
+    places = [j.get("location")] + [x.get("location") for x in j.get("secondaryLocations") or []]
+    return " | ".join(p for p in places if p)
+
+
 def ashby_remote(j):
     """True for a remote Ashby job. isRemote alone is not enough: Ashby sets it on hybrid jobs too.
     workplaceType says which, so isRemote counts only when that is missing. A location that says
     remote is kept either way, for the judge step to read."""
-    places = [j.get("location")] + [x.get("location") for x in j.get("secondaryLocations") or []]
-    if any("remote" in (p or "").lower() for p in places):
+    if "remote" in ashby_location(j).lower():
         return True
     workplace = j.get("workplaceType")
     return workplace == "Remote" if workplace else bool(j.get("isRemote"))
@@ -923,7 +928,7 @@ def from_ashby(name, mode="fulltime"):
         return out
     for j in data.get("jobs", []):
         title = j.get("title", "")
-        loc = j.get("location") or ""
+        loc = ashby_location(j)
         if not ashby_remote(j):
             continue
         desc = j.get("descriptionPlain") or strip_html(j.get("descriptionHtml", ""))
