@@ -1,9 +1,16 @@
-"""Tests for find_jobs.py's VueJobs source: python3 -m unittest test_find_jobs (in this folder).
+"""Tests for find_jobs.py and prefilter.py: python3 -m unittest test_find_jobs (in this folder).
 Every employer, title and link here is invented. Nothing is fetched."""
+import contextlib
+import io
 import json
+import os
+import sys
+import tempfile
 import unittest
+from unittest import mock
 
 import find_jobs
+import prefilter
 
 
 def item(title, employer, location, slug, intro="We build tools for teams.", date="Wed, 16 Dec 2026 14:40:42 +0000"):
@@ -189,6 +196,126 @@ class Boards(unittest.TestCase):
             "https://job-boards.eu.greenhouse.io/mapletern/jobs/4",
             "https://example.test/careers",
         ]), [("greenhouse", "larkspurlabs"), ("greenhouse-eu", "mapletern")])
+
+
+class Level(unittest.TestCase):
+    def match(self, title, text="We use Vue and TypeScript."):
+        return find_jobs.coarse_match(title, text)
+
+    def test_unleveled_title_needs_vue_or_angular(self):
+        self.assertTrue(self.match("Software Engineer"))
+        self.assertTrue(self.match("Web Developer", "Angular and C#"))
+        self.assertFalse(self.match("Software Engineer", "We use React and TypeScript."))
+        self.assertTrue(self.match("Senior Software Engineer", "We use React and TypeScript."))
+
+    def test_under_level_titles_are_dropped(self):
+        for title in ("Junior Developer", "Jr. Web Developer", "Software Engineer I", "Software Engineer II, Fullstack",
+                      "Software Engineer (L2)", "Software Engineer 1", "Entry-Level Developer", "Software Engineering Intern",
+                      "New Grad Software Engineer", "Associate Software Engineer", "Mid-Level Frontend Engineer"):
+            self.assertFalse(self.match(title), title)
+
+    def test_senior_levels_are_kept(self):
+        for title in ("Senior Software Engineer II", "Software Engineer III", "AI Software Engineer"):
+            self.assertTrue(self.match(title), title)
+
+
+class AshbyRemote(unittest.TestCase):
+    def test_workplace_type_wins_over_is_remote(self):
+        self.assertTrue(find_jobs.ashby_remote({"isRemote": True, "workplaceType": "Remote", "location": "US"}))
+        self.assertFalse(find_jobs.ashby_remote({"isRemote": True, "workplaceType": "Hybrid", "location": "Denver"}))
+        self.assertFalse(find_jobs.ashby_remote({"isRemote": True, "workplaceType": "OnSite", "location": None}))
+
+    def test_missing_workplace_type_falls_back(self):
+        self.assertTrue(find_jobs.ashby_remote({"isRemote": True, "workplaceType": None, "location": "Denver"}))
+        self.assertFalse(find_jobs.ashby_remote({"location": "Denver"}))
+
+    def test_location_that_says_remote_is_kept(self):
+        self.assertTrue(find_jobs.ashby_remote({"workplaceType": "Hybrid", "location": "Remote - US"}))
+        self.assertTrue(find_jobs.ashby_remote(
+            {"workplaceType": "Hybrid", "location": "Denver", "secondaryLocations": [{"location": "Remote (US)"}]}))
+
+
+class Sources(unittest.TestCase):
+    """Fetchers with find_jobs.get replaced."""
+
+    def setUp(self):
+        self.urls = []
+        find_jobs.FAILED_FEEDS[:] = []
+        self.addCleanup(find_jobs.FAILED_FEEDS.clear)
+
+    def serve(self, data):
+        def get(url, accept=None):
+            self.urls.append(url)
+            return json.dumps(data)
+        patch = mock.patch.object(find_jobs, "get", get)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def himalayas(self, **over):
+        return {"title": "Senior Frontend Engineer", "companyName": "Larkspur Labs", "description": "<p>Vue and TypeScript</p>",
+                "minSalary": 120000, "maxSalary": 150000, "salaryPeriod": "annual", "currency": "USD", "pubDate": 1797000000,
+                "applicationLink": "https://himalayas.app/companies/larkspur-labs/jobs/senior-frontend-engineer",
+                "guid": "larkspur-1", **over}
+
+    def test_lever_reads_lists_and_workplace_type(self):
+        job = {"text": "Senior Software Engineer", "categories": {"location": "Denver, CO"}, "workplaceType": "remote",
+               "descriptionPlain": "We make ledgers.", "hostedUrl": "https://jobs.lever.co/quillfern/1",
+               "lists": [{"text": "You bring", "content": "<li>Angular</li>"}]}
+        self.serve([job, {**job, "workplaceType": "onsite"}])
+        out = find_jobs.from_lever("quillfern")
+        self.assertEqual([j["stack"] for j in out], [["angular"]])
+
+    def test_himalayas_fulltime(self):
+        self.serve({"jobs": [self.himalayas(), self.himalayas(guid="larkspur-2", title="Senior Product Designer")]})
+        out = find_jobs.from_himalayas("fulltime")
+        self.assertEqual([(j["company"], j["salary"], j["source"]) for j in out], [("Larkspur Labs", 150000, "Himalayas")])
+        self.assertEqual(len(self.urls), len(find_jobs.HIMALAYAS_FULLTIME_QUERIES))
+        self.assertTrue(all("employment_type=Full+Time" in u and "country=US" in u for u in self.urls))
+
+    def test_himalayas_contract(self):
+        self.serve({"jobs": []})
+        find_jobs.from_himalayas("contract")
+        self.assertEqual(len(self.urls), len(find_jobs.HIMALAYAS_QUERIES))
+        self.assertTrue(all("employment_type=Contractor" in u for u in self.urls))
+
+    def test_himalayas_pay_in_other_units_is_undisclosed(self):
+        self.serve({"jobs": [self.himalayas(currency="EUR"), self.himalayas(guid="b", salaryPeriod="monthly"),
+                             self.himalayas(guid="c", salaryPeriod="hourly", minSalary=60, maxSalary=75)]})
+        self.assertEqual([(j["salary"], j["rate_hourly"]) for j in find_jobs.from_himalayas()],
+                         [(None, None), (None, None), (156000, 75)])
+
+
+class SalaryFloor(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+
+    def path(self, name, data):
+        path = os.path.join(self.dir, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        return path
+
+    def test_config_value_or_default(self):
+        self.assertEqual(prefilter.salary_floor(os.path.join(self.dir, "none.json")), 100_000)
+        self.assertEqual(prefilter.salary_floor(self.path("a.json", {"requirements": {"min_salary": 175000}})), 100_000)
+        self.assertEqual(prefilter.salary_floor(self.path("b.json", {"requirements": {"salary_floor": 130000}})), 130_000)
+
+    def run_prefilter(self, *args):
+        jobs = [{"title": f"Senior Engineer {pay}", "company": "Maple Tern", "salary": pay, "stack": ["vue"]}
+                for pay in (90000, 140000, None)]
+        out = os.path.join(self.dir, "out.json")
+        argv = ["prefilter.py", self.path("in.json", jobs), out, *args]
+        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(prefilter, "salary_floor", lambda path: 100_000):
+            prefilter.main()
+        with open(out, encoding="utf-8") as fh:
+            return [j["salary"] for j in json.load(fh)]
+
+    def test_floor_applied(self):
+        self.assertEqual(self.run_prefilter(), [140000, None])
+        self.assertEqual(self.run_prefilter("--min-salary", "150000"), [None])
 
 
 class Fetch(unittest.TestCase):

@@ -4,14 +4,14 @@ Based on [Tom Colarusso's claude-code-job-search](https://github.com/Yodablues/c
 
 A [Claude Code](https://claude.ai/code) skill that finds remote software engineering jobs — full-time or contract — filters them against your resume and salary/rate requirements, and walks you through a triage workflow — all from your terminal.
 
-It queries public job APIs (RemoteOK, Remotive, Greenhouse, Ashby, Lever, the VueJobs RSS feed, and — contract mode only — We Work Remotely and Himalayas), applies a coarse keyword filter, then hands the results to Claude to judge real fit against your profile. You get a ranked shortlist and go through it one-by-one: apply or reject.
+It queries public job APIs (RemoteOK, Remotive, Greenhouse, Ashby, Lever, Himalayas, the VueJobs RSS feed, and — contract mode only — We Work Remotely), applies a coarse keyword filter, then hands the results to Claude to judge real fit against your profile. You get a ranked shortlist and go through it one-by-one: apply or reject.
 
-**Tuned for frontend and full-stack roles.** The pre-filter and the `has_frontend_work` gate drop roles whose title and job description show no frontend work (and frontend stacks you don't use), the rubric weights `frontend_fit` above `backend_fit`, and the search terms lean Vue, Angular and React. For backend or other roles, change `TECH` and `HIMALAYAS_QUERIES` in `find_jobs.py`, `FRONTEND_STACK` and `FRONTEND_TITLE` in `prefilter.py`, and in your `config.json` remove `has_frontend_work` from `hard_gates` and rebalance the `frontend_fit` and `backend_fit` weights under `judge_rubric.dimensions`.
+**Tuned for frontend and full-stack roles.** The pre-filter and the `has_frontend_work` gate drop roles whose title and job description show no frontend work (and frontend stacks you don't use), the rubric weights `frontend_fit` above `backend_fit`, and the search terms lean Vue, Angular and React. For backend or other roles, change `TECH`, `UNLEVELED_STACK` and the two `HIMALAYAS_` query lists in `find_jobs.py`, `FRONTEND_STACK` and `FRONTEND_TITLE` in `prefilter.py`, and in your `config.json` remove `has_frontend_work` from `hard_gates` and rebalance the `frontend_fit` and `backend_fit` weights under `judge_rubric.dimensions`.
 
 ## What's different from the original
 
 **Finds more jobs, and finds them reliably**
-- **Contract mode** (`--mode contract`) looks for contract, 1099 and C2C language instead of seniority, adds We Work Remotely and Himalayas as sources, and keeps hourly rates apart from annualized salaries.
+- **Contract mode** (`--mode contract`) looks for contract, 1099 and C2C language instead of seniority, adds We Work Remotely as a source, and keeps hourly rates apart from annualized salaries.
 - **Dead feeds pruned and reported.** 435 of about 620 Greenhouse, Ashby and Lever tokens were returning 404, and each fetcher swallowed the error, so a run silently searched a fraction of its list. The dead ones are gone, 79 companies found under another ATS or slug were added (about 220 company feeds today), and every run now ends with an `Unreachable feeds (N)` line. That line also caught a crash on a null location that dropped a company's whole board.
 - **Salary parsing fixed.** "401k" in benefits text was read as a $401,000 salary on most postings that mentioned it.
 
@@ -30,8 +30,8 @@ It queries public job APIs (RemoteOK, Remotive, Greenhouse, Ashby, Lever, the Vu
 ### `/job-search` — Find and triage jobs
 
 - **Two modes:** `--mode fulltime` (default) or `--mode contract` — contract mode drops the seniority requirement, requires contract/1099/C2C language instead, and adds We Work Remotely as a source. Outputs go to separate files (`job_candidates.json` vs. `job_candidates_contract.json`) so gathering one never clobbers the other.
-- **Automated sourcing** from 200+ company ATS feeds + RemoteOK + Remotive + VueJobs (+ We Work Remotely in contract mode), parallelized
-- **Coarse pre-filter** by seniority (or contract language), role type, tech stack, and remote status
+- **Automated sourcing** from 200+ company ATS feeds + RemoteOK + Remotive + Himalayas + VueJobs (+ We Work Remotely in contract mode), parallelized
+- **Coarse pre-filter** by seniority (or contract language; a full-time title that names no level is kept when the posting names Vue or Angular), role type, tech stack, and remote status
 - **Claude-powered fit scoring** against your actual profile (not just keyword matching)
 - **Already-applied detection** — skips companies you've already applied to (via tailored resume files on disk or a manual exclusion list), or, with the optional job-funnel backend, via its filter and company blocklist
 - **Not covered:** pure W-2 staffing agencies (Kforce, TEKsystems, Insight Global, Robert Half, Dexian) and vetted marketplaces (Braintrust, Toptal) have no public feed to query — those stay a manual registration step.
@@ -102,6 +102,7 @@ Edit the CONFIG section at the top of `find_jobs.py`:
 
 - `SENIORITY`, `ROLE`, `TECH` — coarse keyword filters for titles and descriptions (fulltime mode)
 - `CONTRACT_TERMS` — coarse keyword filter that replaces `SENIORITY` in contract mode
+- `requirements.salary_floor` (in `config.json`) — postings whose disclosed pay tops out below this are dropped (100000 when unset); `requirements.min_salary` is the target the rubric scores pay against
 - `WWR_FEEDS` — We Work Remotely RSS category URLs queried in contract mode
 - `GREENHOUSE`, `ASHBY`, `LEVER` — company ATS tokens (200+ included, add more freely — unknown tokens are skipped; used in both modes)
 - `MANUAL_APPLIED` — set of company name tokens to exclude (already applied)

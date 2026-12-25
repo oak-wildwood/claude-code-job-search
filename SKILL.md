@@ -65,11 +65,16 @@ its `hard_gates` list names them; the definitions are here.
 1. **`remote_us`:** fully remote and eligible for the user's location. Hybrid,
    onsite, "remote within X miles" and hub-based roles count as not remote.
 2. **`level_senior_staff_ic`:** an IC role at a level in `profile.level` (no
-   manager/director/junior). In contract mode, judge the scope of the work
-   instead, since contract titles rarely state a level.
-3. **`salary_max_ge_175k_or_undisclosed`:** drop only when the *disclosed*
-   maximum is under `requirements.min_salary`. Undisclosed is kept. In contract
-   mode there is no rate gate (see "Rate vs. salary" above).
+   manager/director/junior). A title that names no level ("Software Engineer")
+   does not fail: judge the level from the scope and years the JD asks for. In
+   contract mode, judge the scope of the work instead, since contract titles
+   rarely state a level.
+3. **`salary_max_ge_floor_or_undisclosed`** (`salary_max_ge_175k_or_undisclosed`
+   in older configs, same rule): drop only when the *disclosed* maximum is under
+   `requirements.salary_floor` (100000 when unset). Undisclosed is kept, and so
+   is pay between the floor and `requirements.min_salary`, the target `comp`
+   scores against. In contract mode there is no rate gate (see "Rate vs. salary"
+   above).
 4. **`no_ads_team`:** anything matching `profile.standing_exclusions` (Ads,
    Advertising, ad-monetization). A preference, not a fit judgment: drop it.
 5. **`no_agency_spam_fulltime`:** in fulltime mode, drop staffing-agency or
@@ -292,6 +297,9 @@ Steps (run after the pre-filter; use the contract filenames in contract mode):
 Edit the CONFIG section at the top of `find_jobs.py` to customize:
 
 - `SENIORITY`, `ROLE`, `TECH` — coarse keyword filters for titles/descriptions (fulltime mode)
+- `UNLEVELED_STACK`, `UNDER_LEVEL` — fulltime mode also keeps a title that names no level when the posting names a stack term in the first; a title matching the second is never kept that way
+- `HIMALAYAS_FULLTIME_QUERIES`, `HIMALAYAS_QUERIES` — Himalayas search terms for fulltime and contract mode
+- `requirements.salary_floor` (in `config.json`) — the pre-filter's pay floor, 100000 when unset
 - `CONTRACT_TERMS` — coarse keyword filter that replaces `SENIORITY` in contract mode
 - `WWR_FEEDS` — We Work Remotely RSS category URLs queried in contract mode
 - `VUEJOBS_FEED` — the VueJobs RSS feed, read in both modes. Each kept post's page is
@@ -309,7 +317,8 @@ Edit the CONFIG section at the top of `find_jobs.py` to customize:
 - Sources: RemoteOK + Remotive (cross-company remote), the VueJobs RSS feed (US
   and Remote posts only; posts reach it about a week after they are listed, since
   VueJobs keeps their first 7 days for PRO members) and per-company Greenhouse/
-  Ashby/Lever feeds (both modes); We Work Remotely RSS (contract mode only).
+  Ashby/Lever feeds and the Himalayas search API (both modes); We Work Remotely
+  RSS (contract mode only).
   There is no universal job API; LinkedIn/Indeed are not scrapable. To widen
   coverage, add company ATS tokens to the CONFIG lists in `find_jobs.py`
   (unknown tokens are skipped safely).
