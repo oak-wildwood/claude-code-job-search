@@ -8,17 +8,17 @@ against the candidate's resume + salary/rate bar.
 
 Two modes, picked with --mode:
   fulltime (default) — seniority + engineering role + relevant tech + remote.
+    A title that names no level is kept when the posting names Vue or Angular.
     Writes job_candidates.json (unchanged filename, back-compat).
   contract — engineering role + relevant tech + remote + contract/1099/C2C
     language, seniority NOT required (contract reqs are often titled flatly,
     e.g. "Contract Frontend Developer"). Adds We Work Remotely (agencies post
-    contract reqs there heavily) and Himalayas (public search API, no auth,
-    filters server-side on employment_type=Contractor + country=US) and
-    filters Remotive/RemoteOK/Himalayas by their native job-type/tag fields
+    contract reqs there heavily) and filters Remotive/RemoteOK/Himalayas by their native job-type/tag fields
     in addition to text. Writes job_candidates_contract.json so a contract
     gather never clobbers a fulltime one (and vice versa).
 
-Both modes also read the VueJobs RSS feed, keep its US and Remote posts, and read each
+Both modes also query Himalayas (public search API, no auth, filtered server-side on
+employment type and country=US), and read the VueJobs RSS feed, keep its US and Remote posts, and read each
 kept post's page for its pay, remote status, full text and application link.
 
 Output: writes the mode's JSON file (full records w/ snippets) next to this
@@ -48,6 +48,14 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # ----------------------------- CONFIG ---------------------------------------
 SENIORITY = ["senior", "staff", "principal", "lead", "sr.", "sr ", "distinguished"]
+# Fulltime mode also keeps a title that names no level ("Software Engineer", "Web Developer"), since
+# some employers leave it out of senior roles, but only when the posting names one of these, so the
+# judge isn't handed every unleveled posting on every board.
+UNLEVELED_STACK = {"vue", "angular"}
+# Titles that name a level below senior. A bare "II" or "2" is mid-level; "III" and up is kept.
+UNDER_LEVEL = re.compile(
+    r"\b(?:junior|jr|intern|internship|entry[\s-]*level|new[\s-]*grad(?:uate)?|graduate|apprentice|"
+    r"associate|mid(?:[\s-]*level)?|I|II|[LP]?[12])\b", re.I)
 ROLE = ["engineer", "developer", "swe", "software"]
 TECH = ["vue", "angular", "react", "typescript", "javascript", "full stack",
         "fullstack", "full-stack", "front-end", "frontend", "node", "python"]
@@ -108,34 +116,37 @@ VUEJOBS_REMOTE_ONLY = True
 # actual stack rather than mirroring the broad TECH list above.
 HIMALAYAS_QUERIES = ["vue", "react", "typescript", "angular", "frontend", "node",
                      "fullstack", ".net"]
+# Fulltime asks for less: it has the company boards too, and the search matches loosely ("vue"
+# returns many postings that never name it), so broad terms mostly add postings the judge drops.
+HIMALAYAS_FULLTIME_QUERIES = ["vue", "angular", "frontend"]
 
 GREENHOUSE = [
-    # Every token answered with at least one job on 2026-11-19, or on 2026-12-17 for the ones
-    # added from VueJobs (see COMPANY_NAMES). A token that 404s is
+    # Every token answered with at least one job on 2026-11-19, or on the date
+    # noted in COMPANY_NAMES for the ones added since. A token that 404s is
     # reported by the gather (see FAILED_FEEDS), so prune or fix it when one shows up.
     "adyen", "affirm", "airbnb", "airtable", "algolia", "anthropic", "asana",
     "assemblyai", "attentive", "automatticcareers", "bitwarden", "block", "braze",
     "brex", "buildkite", "calendly", "calm", "carta", "chime", "circleci", "cloudflare",
-    "cockroachlabs", "coinbase", "collibra", "comet", "contentful", "coursera", "cribl",
-    "cultureamp", "customerio", "dashlane", "databricks", "datadog", "descope",
-    "discord", "doximity", "dropbox", "duolingo", "elastic", "endorlabs", "faire",
-    "fanaticsinc", "fastly", "figma", "fingerprint", "fivetran", "gemini", "gitlab",
-    "grafanalabs", "greenhouse", "gusto", "harnessinc", "heartflowinc", "highnote",
-    "honeycomb", "hootsuite", "instacart", "intercom", "justworks",
-    "k2spacecorporation", "labelbox", "later", "lattice", "launchdarkly", "lithic",
-    "mercury", "mixpanel", "mongodb", "narvar", "netlify", "newrelic", "ngrokinc",
-    "nortal", "offerup", "okta", "onboardmeetings", "oscar", "outsideanalytics",
-    "pagerduty", "payoneer", "peloton", "pinterest", "planetscale", "ramp", "reddit",
-    "remote", "robinhood", "roblox", "samsara", "scaleai", "seatgeek", "shein",
-    "shipbobinc", "sigmacomputing", "smartsheet", "space", "stabilityai", "stockx",
-    "storyblok", "stripe", "tailscale", "toast", "togetherai", "treasuryprime",
-    "twilio", "twosixtechnologies", "typeform", "udemy", "unframe", "veracode",
-    "veracyte", "vercel", "vonage", "vynyl", "wise", "wizinc", "xla", "zscaler",
-    "zyngacareers",
+    "cockroachlabs", "coinbase", "collibra", "comet", "contentful", "coursera", "crexi",
+    "cribl", "cultureamp", "customerio", "dashlane", "databricks", "datadog", "descope",
+    "discord", "doximity", "dropbox", "duolingo", "elastic", "endorlabs", "epickids",
+    "faire", "fanaticsinc", "fastly", "figma", "fingerprint", "fivetran", "gemini",
+    "gitlab", "grafanalabs", "greenhouse", "gusto", "harnessinc", "heartflowinc",
+    "highnote", "honeycomb", "hootsuite", "instacart", "intercom", "ithaka",
+    "justworks", "k2spacecorporation", "labelbox", "later", "lattice", "launchdarkly",
+    "lithic", "mercury", "mixpanel", "mongodb", "narvar", "netlify", "newrelic",
+    "ngrokinc", "nortal", "offerup", "okta", "onboardmeetings", "oscar",
+    "outsideanalytics", "pagerduty", "payoneer", "peloton", "pinterest", "pippintitle",
+    "planetscale", "ramp", "reddit", "remote", "robinhood", "roblox", "samsara",
+    "scaleai", "seatgeek", "shein", "shipbobinc", "sigmacomputing", "smartsheet",
+    "space", "stabilityai", "stockx", "storyblok", "stripe", "tailscale", "toast",
+    "togetherai", "treasuryprime", "twilio", "twosixtechnologies", "typeform", "udemy",
+    "unframe", "veracode", "veracyte", "vercel", "vonage", "vynyl", "wise", "wizinc",
+    "xla", "zscaler", "zyngacareers",
 ]
 ASHBY = [
-    # Every token answered with at least one job on 2026-11-19, or on 2026-12-17 for the ones
-    # added from VueJobs (see COMPANY_NAMES). A token that 404s is
+    # Every token answered with at least one job on 2026-11-19, or on the date
+    # noted in COMPANY_NAMES for the ones added since. A token that 404s is
     # reported by the gather (see FAILED_FEEDS), so prune or fix it when one shows up.
     "1password", "airbyte", "airwallex", "amplitude", "anyscale", "Ashby", "Atlan",
     "atomic-financial", "AuthZed", "benchling", "Braintrust", "bubble", "buffer",
@@ -146,20 +157,21 @@ ASHBY = [
     "Inngest", "Knock", "LangChain", "Lightdash", "lightspeedhq", "Linear", "litmus",
     "LlamaIndex", "midjourney", "Mintlify", "miro", "Modal", "moderntreasury",
     "motherduck", "mural", "Neon", "nerdwallet", "Notion", "OneSchema", "OpenAI",
-    "Oyster", "perplexity", "Pinecone", "Plaid", "Plain", "Plane", "poolside",
-    "poshmark", "PostHog", "Prefect", "prelude", "Railway", "Ramp", "Render", "Replit",
-    "Resend", "roboflow", "runway", "sanity", "Secureframe", "semgrep", "sentry",
-    "snowflake", "snyk", "spherecast", "spruceid", "substack", "Supabase", "Svix",
-    "Synctera", "Temporal", "Tldraw", "triggerdev", "Unit", "Vanta", "vantage",
-    "walrusfi", "Warp", "Weaviate", "webflow", "WorkOS", "writer", "WunderGraph",
-    "zapier", "Zed",
+    "owner", "Oyster", "perplexity", "Pinecone", "Plaid", "Plain", "Plane", "poolside",
+    "poshmark", "PostHog", "Prefect", "prelude", "prompt", "Railway", "Ramp", "Render",
+    "Replit", "Resend", "roboflow", "runway", "sanity", "Secureframe", "semgrep",
+    "sentry", "snowflake", "snyk", "spherecast", "spruceid", "substack", "Supabase",
+    "Svix", "Synctera", "Temporal", "Tldraw", "triggerdev", "turquoise-health", "Unit",
+    "Vanta", "vantage", "vibeiq", "walrusfi", "Warp", "Weaviate", "webflow", "WorkOS",
+    "writer", "WunderGraph", "zapier", "Zed",
 ]
 LEVER = [
-    # Every token answered with at least one job on 2026-11-19, or on 2026-12-17 for the ones
-    # added from VueJobs (see COMPANY_NAMES). A token that 404s is
+    # Every token answered with at least one job on 2026-11-19, or on the date
+    # noted in COMPANY_NAMES for the ones added since. A token that 404s is
     # reported by the gather (see FAILED_FEEDS), so prune or fix it when one shows up.
-    "15five", "aerostrat", "angellist", "brilliant", "fly", "gohighlevel", "gopuff",
-    "immuta", "metabase", "ro", "twingate", "veeva", "wise-integration", "zilliz",
+    "15five", "aerostrat", "aledade", "angellist", "brilliant", "fly", "gohighlevel",
+    "gopuff", "immuta", "kpaonline", "metabase", "ro", "twingate", "veeva",
+    "wise-integration", "zilliz",
 ]
 
 # Display names for feed tokens that aren't the company's name as written (a board slug like
@@ -257,6 +269,17 @@ COMPANY_NAMES = {
     "walrusfi": "Walrus",
     "gohighlevel": "HighLevel",
     "wise-integration": "WISE Integration",
+    # Added 2026-12-24: boards of companies with remote Vue or Angular roles.
+    "crexi": "Crexi",
+    "epickids": "Epic Kids",
+    "ithaka": "ITHAKA",
+    "pippintitle": "Pippin Title",
+    "owner": "Owner",
+    "prompt": "Prompt Health",
+    "turquoise-health": "Turquoise Health",
+    "vibeiq": "VibeIQ",
+    "aledade": "Aledade",
+    "kpaonline": "KPA",
 }
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -427,7 +450,9 @@ def coarse_match(title, blob, mode="fulltime", title_only=False):
         else:
             marker_hit = title_hit or any(s in blob.lower() for s in CONTRACT_BODY_TERMS)
     else:
-        marker_hit = any(s in tl for s in SENIORITY)
+        marker_hit = (any(s in tl for s in SENIORITY)
+                      or (not UNDER_LEVEL.search(title)
+                          and bool(UNLEVELED_STACK & set(stack_of(title + " " + blob)))))
     return (marker_hit
             and any(r in tl for r in ROLE)
             and any(k in blob.lower() for k in TECH))
@@ -596,22 +621,19 @@ def from_wwr(mode="contract"):
     return out
 
 
-def from_himalayas(mode="contract"):
+def from_himalayas(mode="fulltime"):
     """Himalayas.app public search API -- no auth key, and unlike RemoteOK/
     Remotive/WWR it takes employment_type + country as real server-side
     filters rather than relying on us to infer them from text. That server
     filter is layered ON TOP of coarse_match (same pattern as Remotive's
     job_type check above), not a replacement for it -- still requires the
-    usual ROLE/TECH text signal in title+description.
-    Contract-only: fulltime mode has no server-side employment_type value
-    that cleanly maps (Himalayas' "Full-time" tier includes plenty of non-US
-    remote-anywhere postings we'd rather leave to the existing FT sources)."""
-    if mode != "contract":
-        return []
+    usual ROLE/TECH text signal in title+description. country=US returns
+    postings open to US applicants, worldwide ones included."""
+    contract = mode == "contract"
     out, seen = [], set()
-    for q in HIMALAYAS_QUERIES:
+    for q in HIMALAYAS_QUERIES if contract else HIMALAYAS_FULLTIME_QUERIES:
         url = ("https://himalayas.app/jobs/api/search?" + urllib.parse.urlencode({
-            "q": q, "employment_type": "Contractor", "country": "US",
+            "q": q, "employment_type": "Contractor" if contract else "Full Time", "country": "US",
             "sort": "recent", "limit": 20,
         }))
         try:
@@ -626,11 +648,11 @@ def from_himalayas(mode="contract"):
             seen.add(guid)
             title = j.get("title", "")
             desc = strip_html(j.get("description") or j.get("excerpt") or "")
-            mn, mx = j.get("minSalary"), j.get("maxSalary")
+            val = j.get("maxSalary") or j.get("minSalary")
             period = (j.get("salaryPeriod") or "annual").lower()
             salary_text = ""
-            if mn or mx:
-                val = mx or mn
+            # Pay in another currency or per week or month is left undisclosed, not read as dollars a year.
+            if val and (j.get("currency") or "USD") == "USD" and period in ("annual", "hourly"):
                 salary_text = f"${val}/hr" if period == "hourly" else f"${val}"
             if coarse_match(title, desc, mode):
                 out.append(rec(title, j.get("companyName", ""), desc,
@@ -880,6 +902,22 @@ def from_greenhouse(token, mode="fulltime"):
     return out
 
 
+def ashby_location(j):
+    """An Ashby job's locations as one string, so a remote option listed second reaches the judge."""
+    places = [j.get("location")] + [x.get("location") for x in j.get("secondaryLocations") or []]
+    return " | ".join(p for p in places if p)
+
+
+def ashby_remote(j):
+    """True for a remote Ashby job. isRemote alone is not enough: Ashby sets it on hybrid jobs too.
+    workplaceType says which, so isRemote counts only when that is missing. A location that says
+    remote is kept either way, for the judge step to read."""
+    if "remote" in ashby_location(j).lower():
+        return True
+    workplace = j.get("workplaceType")
+    return workplace == "Remote" if workplace else bool(j.get("isRemote"))
+
+
 def from_ashby(name, mode="fulltime"):
     out = []
     try:
@@ -890,8 +928,8 @@ def from_ashby(name, mode="fulltime"):
         return out
     for j in data.get("jobs", []):
         title = j.get("title", "")
-        loc = j.get("location") or ""
-        if not (j.get("isRemote") or "remote" in loc.lower()):
+        loc = ashby_location(j)
+        if not ashby_remote(j):
             continue
         desc = j.get("descriptionPlain") or strip_html(j.get("descriptionHtml", ""))
         if coarse_match(title, desc, mode, title_only=(mode == "contract")):
@@ -912,8 +950,13 @@ def from_lever(token, mode="fulltime"):
         title = j.get("text", "")
         cats = j.get("categories") or {}
         loc = cats.get("location") or ""
-        desc = j.get("descriptionPlain", "")
-        if "remote" in (loc + " " + desc).lower() and coarse_match(title, desc, mode, title_only=(mode == "contract")):
+        # The requirements, where the stack is usually named, are in lists, not the description.
+        desc = " ".join([j.get("descriptionPlain") or ""]
+                        + [f"{x.get('text', '')} {strip_html(x.get('content', ''))}" for x in j.get("lists") or []]
+                        + [j.get("additionalPlain") or ""])
+        remote = (j.get("workplaceType") == "remote"
+                  or "remote" in (loc + " " + (j.get("descriptionPlain") or "")).lower())
+        if remote and coarse_match(title, desc, mode, title_only=(mode == "contract")):
             out.append(rec(title, COMPANY_NAMES.get(token, token.title()), desc, j.get("hostedUrl", ""),
                            "Lever", loc, json.dumps(j.get("salaryRange") or {}),
                            posted=j.get("createdAt"), updated=j.get("updatedAt")))
@@ -933,19 +976,22 @@ def main():
     with ThreadPoolExecutor(max_workers=32) as ex:
         futs = {ex.submit(from_remoteok, mode): ("RemoteOK", "remoteok"),
                 ex.submit(from_remotive, mode): ("Remotive", "remotive"),
-                ex.submit(from_vuejobs, mode): ("VueJobs", "feed")}
+                ex.submit(from_vuejobs, mode): ("VueJobs", "feed"),
+                ex.submit(from_himalayas, mode): ("Himalayas", "himalayas")}
         futs.update({ex.submit(from_greenhouse, t, mode): ("Greenhouse", t) for t in GREENHOUSE})
         futs.update({ex.submit(from_ashby, n, mode): ("Ashby", n) for n in ASHBY})
         futs.update({ex.submit(from_lever, t, mode): ("Lever", t) for t in LEVER})
         if mode == "contract":
             futs[ex.submit(from_wwr, mode)] = ("WWR", "wwr")
-            futs[ex.submit(from_himalayas, mode)] = ("Himalayas", "himalayas")
         for f in as_completed(futs):
             try:
                 jobs.extend(f.result())
             except Exception as e:  # a fetcher crashed after its fetch, e.g. on an unexpected shape
                 _failed(*futs[f], e)
 
+    # A job on both Himalayas and the employer's own board keeps the employer's link. The sort is
+    # stable, and sources otherwise arrive in whatever order they finished.
+    jobs.sort(key=lambda j: j["source"] == "Himalayas")
     seen, seen_urls, uniq = set(), set(), []
     for j in jobs:
         k = (j["company"].lower(), j["title"].lower())
